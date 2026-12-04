@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.24</title>
+      <pubDate>Sat, 05 Dec 2026 01:22:15 +0200</pubDate>
+      <sparkle:version>0.1.24</sparkle:version>
+      <sparkle:shortVersionString>0.1.24</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.24</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>The title bar no longer jumps while an agent works. It now reads status, then the tab title and project, then what the agent is doing, which takes the rest of the row instead of pushing the title around.</li><li>The title bar&#x27;s text now sits on one line: the status, time, title, project, branch and step text no longer sit at slightly different heights.</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.24/T1K-0.1.24.zip" type="application/octet-stream" sparkle:edSignature="1psBb80aTYVplIQvl3BgUeDRk9+I42BBtiTxZe2U7cjOWLvE6ga3FG4hYWssOezq0M6vDzGkQx60nuyTAnvjDg==" length="13662200" />
+    </item>
+    <item>
       <title>T1K 0.1.23</title>
       <pubDate>Fri, 27 Nov 2026 03:09:47 +0200</pubDate>
       <sparkle:version>0.1.23</sparkle:version>
