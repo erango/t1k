@@ -1,5 +1,5 @@
 //! Session strip (v3 title bar): what the selected tab is doing, only what's true right now.
-//! State chip, title, project › branch, PR + CI; context meter, Open prompt when needed,
+//! Status and its time, title, project › branch, then the step text; context meter, Open prompt when needed,
 //! Outputs, and a ⋯ menu for the rest.
 
 use std::time::Instant;
@@ -10,6 +10,9 @@ use t1k_agent::Status;
 
 use crate::overlay::Overlay;
 use crate::workspace::Workspace;
+
+const UI_FONT: &str = ".SystemUIFont";
+const MONO: &str = "JetBrains Mono";
 
 fn ago(since: Instant) -> String {
     let s = since.elapsed().as_secs();
@@ -27,6 +30,18 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let project = tab.map(|t| ws.group_label(&t.group)).unwrap_or_default();
     let branch = tab.and_then(|t| t.branch());
     let agent = tab.and_then(|t| t.agent.as_ref());
+    // One baseline for the row's text. Each piece is centered in the strip, but GPUI centers
+    // a line box and puts its baseline (ascent - descent) / 2 below the middle, which differs
+    // with font and size: shift every piece by its difference from the title's.
+    let rise = |family: &'static str, weight: FontWeight, size: f32| {
+        let ts = cx.text_system();
+        let id = ts.resolve_font(&gpui::Font { weight, ..gpui::font(family) });
+        f32::from(ts.ascent(id, px(size)) - ts.descent(id, px(size))) / 2.
+    };
+    let title_rise = rise(UI_FONT, FontWeight::SEMIBOLD, 13.5);
+    let nudge = |family: &'static str, weight: FontWeight, size: f32| px(title_rise - rise(family, weight, size));
+    let (n_state, n_time, n_step) = (nudge(UI_FONT, FontWeight::MEDIUM, 12.5), nudge(MONO, FontWeight::NORMAL, 11.), nudge(UI_FONT, FontWeight::NORMAL, 12.5));
+    let (n_project, n_branch) = (nudge(UI_FONT, FontWeight::NORMAL, 12.), nudge(MONO, FontWeight::NORMAL, 11.5));
     let mono = |s: String, c: gpui::Hsla| div().flex_none().text_size(px(11.)).font_family("JetBrains Mono").text_color(c).child(s);
 
     // State chip: same vocabulary as the sidebar, in words.
@@ -56,37 +71,47 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
             _ => div().size(px(8.)).rounded_full().bg(tone),
         }
         .flex_none();
-        // A: plain dot and words, no box (a pill read as a search field); a hairline before
-        // the title.
-        // Only the step text gives way when space runs out; the rest is clipped, never drawn
-        // over the title.
-        // The step text is often cut off: resting on it shows the sidebar's card for this tab.
-        let hover_id = format!("strip:{}", tab.map(|t| t.id.as_str()).unwrap_or(""));
-        let carded = ws.card.as_deref() == Some(hover_id.as_str()) && matches!(ws.overlay, crate::overlay::Overlay::None);
-        div()
-            .id("strip-chip")
-            .relative()
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.row_hovered(hover_id.clone(), *hovered, cx)))
-            .when(carded, |d| {
-                d.child(div().absolute().top(px(32.)).left(px(-8.)).child(
-                    gpui::deferred(gpui::anchored().snap_to_window_with_margin(px(8.)).child(crate::sidebar::card(ws, ws.active, cx))).with_priority(1),
-                ))
-            })
-            .flex_shrink()
-            .min_w(px(140.))
-            .max_w(px(440.))
-            .overflow_hidden()
+        // Status, then the title : the state and its time keep a steady width,
+        // so the title doesn't move as the agent's step text changes. The step text goes
+        // after the project, where it can take the rest of the row.
+        let time = watch.map(|w| ago(w.since)).unwrap_or_else(|| ago(a.since));
+        let status = div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(7.))
             .child(marker)
-            .child(div().flex_none().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(if loud { tone } else { ui.text_secondary }).child(state))
-            .children(detail.filter(|d| !d.is_empty()).map(|d| {
-                div().min_w_0().truncate().text_size(px(12.5)).text_color(ui.text_tertiary).child(format!("· {d}"))
-            }))
-            .child(mono(watch.map(|w| ago(w.since)).unwrap_or_else(|| ago(a.since)), if loud { tone } else { ui.text_tertiary }))
-            .child(div().flex_none().ml(px(5.)).w(px(1.)).h(px(16.)).bg(ui.border))
+            .child(div().flex_none().relative().top(n_state).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(if loud { tone } else { ui.text_secondary }).child(state))
+            // Room for "59s" / "59m", so the time ticking over doesn't nudge the title.
+            .child(mono(time, if loud { tone } else { ui.text_tertiary }).min_w(px(20.)).relative().top(n_time))
+            .child(div().flex_none().ml(px(5.)).w(px(1.)).h(px(16.)).bg(ui.border));
+        // The step text is often cut off: resting on it shows the sidebar's card for this tab.
+        let hover_id = format!("strip:{}", tab.map(|t| t.id.as_str()).unwrap_or(""));
+        let carded = ws.card.as_deref() == Some(hover_id.as_str()) && matches!(ws.overlay, crate::overlay::Overlay::None);
+        let step = detail.filter(|d| !d.is_empty()).map(|d| {
+            div()
+                .id("strip-step")
+                .relative()
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.row_hovered(hover_id.clone(), *hovered, cx)))
+                .when(carded, |d| {
+                    d.child(div().absolute().top(px(32.)).left(px(-8.)).child(
+                        gpui::deferred(gpui::anchored().snap_to_window_with_margin(px(8.)).child(crate::sidebar::card(ws, ws.active, cx))).with_priority(1),
+                    ))
+                })
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(div().flex_none().w(px(1.)).h(px(16.)).bg(ui.border))
+                .child(div().min_w_0().relative().top(n_step).truncate().text_size(px(12.5)).text_color(ui.text_tertiary).child(d))
+        });
+        (status, step)
     });
+    let (chip, step) = match chip {
+        Some((c, s)) => (Some(c), s),
+        None => (None, None),
+    };
     // E: loud states tint the whole strip, with a 2 px top edge in their color.
     let alarm = agent.and_then(|a| match a.status {
         Status::NeedsInput { .. } => Some(ui.status_needs),
@@ -191,13 +216,16 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                 .gap(px(5.))
                 .text_size(px(12.))
                 .text_color(ui.text_tertiary)
-                .when(!project.eq_ignore_ascii_case(&title), |d| d.child(project.clone()))
+                .when(!project.eq_ignore_ascii_case(&title), |d| d.child(div().relative().top(n_project).child(project.clone())))
                 .when_some(branch, |d, b| {
-                    d.when(!project.eq_ignore_ascii_case(&title), |d| d.child(div().text_color(ui.text_disabled).child("›")))
-                        .child(div().text_size(px(11.5)).font_family("JetBrains Mono").child(b))
+                    d.when(!project.eq_ignore_ascii_case(&title), |d| d.child(div().relative().top(n_project).text_color(ui.text_disabled).child("›")))
+                        .child(div().relative().top(n_branch).text_size(px(11.5)).font_family(MONO).child(b))
                 }),
         )
-        .child(div().flex_1())
+        .map(|d| match step {
+            Some(step) => d.child(step),
+            None => d.child(div().flex_1()),
+        })
         .children(tab.and_then(|t| t.panes.zoomed.map(|z| (z, t))).map(|(z, t)| {
             // Zoomed (canvas v3-ap): which pane, of how many, and the key back.
             let n = t.panes.layout.leaves();
