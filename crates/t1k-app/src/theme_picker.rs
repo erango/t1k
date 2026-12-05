@@ -49,14 +49,10 @@ impl Workspace {
             selected = results(&query, dark).iter().position(|t| t.name == slot).unwrap_or(0);
         } else {
             match input::handle(&mut query, ev) {
-                Key::Cancel => {
-                    self.end_theme_preview(None, window, cx);
-                    return self.settings_return.take().map(|section| Overlay::Settings { section });
-                }
+                Key::Cancel => return self.close_theme_picker(None, window, cx),
                 Key::Submit => {
                     let pick = results(&query, dark).get(selected).map(|t| t.name.to_string());
-                    self.end_theme_preview(pick.as_deref(), window, cx);
-                    return self.settings_return.take().map(|section| Overlay::Settings { section });
+                    return self.close_theme_picker(pick.as_deref(), window, cx);
                 }
                 Key::Edited => selected = 0,
                 Key::Up => selected = selected.saturating_sub(1),
@@ -69,6 +65,25 @@ impl Workspace {
         }
         self.theme_follow.set(true);
         Some(Overlay::ThemePicker { query, selected, dark })
+    }
+
+    /// Keep `pick` (or go back to what you had, for None); returns the overlay to show next.
+    fn close_theme_picker(&mut self, pick: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Overlay> {
+        self.end_theme_preview(pick, window, cx);
+        self.settings_return.take().map(|section| Overlay::Settings { section })
+    }
+
+    /// The footer's buttons: same as ↵ and esc.
+    fn click_close_theme_picker(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Overlay::ThemePicker { query, selected, dark } = &self.overlay else { return };
+        let pick = if keep { results(query, *dark).get(*selected).map(|t| t.name.to_string()) } else { None };
+        match self.close_theme_picker(pick.as_deref(), window, cx) {
+            Some(next) => {
+                self.overlay = next;
+                cx.notify();
+            }
+            None => self.close_overlay(window, cx),
+        }
     }
 
     /// Import theme files chosen from the picker's Import button, then show the first one.
@@ -583,8 +598,8 @@ pub fn render(ws: &Workspace, query: &str, selected: usize, dark: bool, window: 
                 .gap(px(4.))
                 .text_size(px(12.5))
                 .text_color(ui.text_secondary)
-                .child("↑↓ preview · ↵ keep · esc go back")
-                .child("⇥ switch slot · type to filter")
+                .child("↑↓ preview · ⇥ switch slot")
+                .child("Type to filter")
                 .child(div().text_color(ui.text_tertiary).child("The sidebar, bars and dialogs take their colors from the theme too.")),
         );
     let right = div()
@@ -630,6 +645,43 @@ pub fn render(ws: &Workspace, query: &str, selected: usize, dark: bool, window: 
         )
         .child(mini_window(preview, ws.started))
         .child(div().flex().gap(px(28.)).child(ansi_grid).child(keys));
+
+    // Footer: what ↵ and esc do, as buttons.
+    let changed = preview.name != current;
+    let key_hint = |k: &'static str, c: Hsla| div().font_family("JetBrains Mono").text_size(px(11.)).text_color(c).child(k);
+    let footer = div()
+        .h(px(56.))
+        .flex_none()
+        .px(px(22.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .border_t_1()
+        .border_color(ui.border)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.5))
+                .text_color(ui.text_tertiary)
+                .child(if changed {
+                    format!("Previewing {} for the {} slot", preview.name, if dark { "dark" } else { "light" })
+                } else {
+                    format!("{} is in use", preview.name)
+                }),
+        )
+        .child(
+            crate::import_ui::button(ui, "theme-cancel", "Cancel", false, true)
+                .child(key_hint("esc", ui.text_tertiary))
+                .on_click(cx.listener(|this, _, window, cx| this.click_close_theme_picker(false, window, cx))),
+        )
+        .child(
+            crate::import_ui::button(ui, "theme-use", if changed { "Use theme" } else { "Done" }, true, true)
+                .child(key_hint("↵", ui.on_accent.opacity(0.7)))
+                .on_click(cx.listener(|this, _, window, cx| this.click_close_theme_picker(true, window, cx))),
+        );
+    let right = div().flex_1().min_w_0().flex().flex_col().child(right.flex_1().min_h_0()).child(footer);
 
     div()
         .w(px(w))
