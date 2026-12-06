@@ -294,27 +294,26 @@ pub fn toast(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> 
             .h(px(34.))
             .px(px(12.))
             .rounded(px(8.))
-            .bg(ui.bg_raised)
-            .border_1()
-            .border_color(ui.border)
+            // Inverted (canvas v3-bf B): stands off the sidebar in any theme.
+            .bg(ui.toast_bg)
             .shadow_lg()
             .flex()
             .items_center()
             .gap(px(8.))
             .text_size(px(12.5))
-            .child(div().flex_1().min_w_0().truncate().text_color(ui.text_secondary).child(format!("Closed {title}")))
+            .child(div().flex_1().min_w_0().truncate().text_color(ui.toast_text).child(format!("Closed {title}")))
             .child(
                 div()
                     .id("undo-close")
                     .flex_none()
                     .flex()
                     .gap(px(6.))
-                    .text_color(ui.accent)
+                    .text_color(ui.toast_accent)
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, window, cx| this.reopen_closed(window, cx)))
                     .child("Undo")
-                    .child(div().font_family("JetBrains Mono").text_size(px(11.)).text_color(ui.text_tertiary).child(keys)),
+                    .child(div().font_family("JetBrains Mono").text_size(px(11.)).text_color(ui.toast_muted).child(keys)),
             )
             .into_any_element(),
     )

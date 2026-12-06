@@ -75,6 +75,13 @@ pub struct UiColors {
     pub status_needs: Hsla,
     pub status_done: Hsla,
     pub status_error: Hsla,
+    /// Toasts at the bottom of the sidebar (canvas v3-bf B): inverted, the theme's text color
+    /// as the surface, so they stand off the sidebar in any theme.
+    pub toast_bg: Hsla,
+    pub toast_text: Hsla,
+    pub toast_muted: Hsla,
+    /// The accent moved toward the terminal background until it reads on `toast_bg` (4.5:1).
+    pub toast_accent: Hsla,
     /// Opacity for program icons (lowered while the window is inactive).
     pub icon_alpha: f32,
 }
@@ -217,6 +224,13 @@ impl Theme {
             status_needs: hsla(self.ansi[3], 1.),
             status_done: hsla(self.ansi[2], 1.),
             status_error: hsla(self.ansi[1], 1.),
+            toast_bg: hsla(fg, 1.),
+            toast_text: hsla(bg, 1.),
+            toast_muted: hsla(mix(fg, bg, 0.55), 1.),
+            toast_accent: hsla(
+                (0..=20).map(|i| mix(accent, bg, i as f32 * 0.05)).find(|&c| contrast(c, fg) >= 4.5).unwrap_or(bg),
+                1.,
+            ),
             icon_alpha: 1.,
         }
     }
@@ -282,6 +296,12 @@ pub fn on_hsla(fill: Hsla) -> Hsla {
     hsla(on(v), 1.)
 }
 
+/// WCAG contrast ratio between two 0xRRGGBB colors.
+pub fn contrast(a: u32, b: u32) -> f32 {
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
 pub fn lum(v: u32) -> f32 {
     let f = |c: u32| {
         let c = c as f32 / 255.;
@@ -293,11 +313,6 @@ pub fn lum(v: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn contrast(a: u32, b: u32) -> f32 {
-        let (x, y) = (lum(a), lum(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    }
 
     #[test]
     fn high_contrast_themes_meet_aaa() {

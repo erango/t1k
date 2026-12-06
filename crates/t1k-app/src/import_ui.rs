@@ -665,7 +665,7 @@ pub fn notice(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
         div()
             .id("notice")
             .when_some(goes, |d, id| {
-                d.cursor_pointer().hover(move |d| d.border_color(ui.text_tertiary)).on_click(cx.listener(move |this, _, window, cx| {
+                d.cursor_pointer().hover(move |d| d.bg(ui.toast_bg.opacity(0.9))).on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(ix) = this.tabs.iter().position(|t| t.id == id) {
                         this.activate(ix, window, cx);
                     }
@@ -680,22 +680,21 @@ pub fn notice(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
             .h(px(34.))
             .px(px(12.))
             .rounded(px(8.))
-            .bg(ui.bg_raised)
-            .border_1()
-            .border_color(ui.border)
+            // Inverted (canvas v3-bf B): stands off the sidebar in any theme.
+            .bg(ui.toast_bg)
             .shadow_lg()
             .flex()
             .items_center()
             .text_size(px(12.5))
             .gap(px(8.))
-            .text_color(ui.text_secondary)
+            .text_color(ui.toast_text)
             .child(div().flex_1().min_w_0().truncate().child(text.clone()))
             .when(ws.broadcast_resume.is_some(), |d| {
                 d.child(
                     div()
                         .id("notice-resume")
                         .flex_none()
-                        .text_color(ui.accent)
+                        .text_color(ui.toast_accent)
                         .font_weight(FontWeight::MEDIUM)
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, window, cx| this.resume_broadcast(window, cx)))
@@ -711,12 +710,12 @@ pub fn notice(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
                         // Centered: the shortcut is smaller mono text and otherwise rides high.
                         .items_center()
                         .gap(px(6.))
-                        .text_color(ui.accent)
+                        .text_color(ui.toast_accent)
                         .font_weight(FontWeight::MEDIUM)
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| this.undo_move(cx)))
                         .child("Undo")
-                        .child(mono(crate::keymap::display_for(&crate::actions::UndoMove, &ws.config.keys), ui.text_tertiary)),
+                        .child(mono(crate::keymap::display_for(&crate::actions::UndoMove, &ws.config.keys), ui.toast_muted)),
                 )
             })
             .into_any_element(),

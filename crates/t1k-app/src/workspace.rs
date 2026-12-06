@@ -303,7 +303,7 @@ pub struct Workspace {
     /// The icon picker's tab, scroll and cropper.
     pub icon_ui: crate::group_icons::PickerUi,
     /// The window isn't key (its chrome dims), and the pointer is over the sidebar (it doesn't).
-    window_inactive: bool,
+    pub(crate) window_inactive: bool,
     /// Counted in `t1k_terminal::view::ACTIVE_WINDOWS` (this window is in front).
     counted_active: bool,
     sidebar_hover: bool,
@@ -362,6 +362,8 @@ pub struct Workspace {
     pub selected_row: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     /// Set on arriving at a tab: the selected row scrolls itself into view when it's next laid out.
     pub reveal_row: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The sidebar's scroll easing toward a revealed row (`sidebar::Glide`).
+    pub sidebar_glide: std::rc::Rc<std::cell::Cell<Option<crate::sidebar::Glide>>>,
     /// Where the active tab's panes were drawn (⌘⌥ arrows).
     pub pane_bounds: crate::split::PaneBounds,
     pub outputs_scroll: gpui::ScrollHandle,
@@ -611,6 +613,7 @@ impl Workspace {
             sidebar_scroll: gpui::ScrollHandle::new(),
             selected_row: Default::default(),
             reveal_row: Default::default(),
+            sidebar_glide: Default::default(),
             pane_bounds: Default::default(),
             window_look: None,
             outputs_scroll: gpui::ScrollHandle::new(),
@@ -3489,7 +3492,7 @@ impl Render for Workspace {
         use crate::rail::Shown;
         let shown = self.sidebar_shown();
         self.selected_row.set(None);
-        let outline = crate::outline::render(self, shown, self.window_inactive, window);
+        let outline = crate::outline::render(self, shown, self.window_inactive, crate::outline::Part::Terminal);
         let sidebar = match shown {
             Shown::Full(_) => Some(crate::sidebar::render(self, cx)),
             Shown::Rail => Some(crate::rail::render(self, cx)),

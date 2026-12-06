@@ -28,6 +28,8 @@ const SELECTED_LEFT: f32 = INSET + 16.;
 pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let k = ws.config.interface.text_scale();
     let ui = ws.ui;
+    // Before layout, so this frame draws the list (and its sticky header) where the glide is now.
+    step_glide(ws);
     let groups = ws.grouped();
     let dragging = ws.dragging_tab.is_some() && cx.has_active_drag();
 
@@ -40,7 +42,11 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         // The sticky header is worked out in render from the scroll offset, and scrolling alone
         // doesn't re-render the workspace: without this it lagged behind the list, drawing the
         // wrong group's header (or one half over the real one) until something else repainted.
-        .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+        // Scrolling by hand takes over from a glide toward the selected row.
+        .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+            this.sidebar_glide.set(None);
+            cx.notify()
+        }))
         // Dragging a tab or group near the top or bottom edge scrolls the list.
         .on_drag_move::<TabDrag>(cx.listener(|this, e: &gpui::DragMoveEvent<TabDrag>, _, cx| {
             this.drag_near_edge(f32::from(e.event.position.y), f32::from(e.bounds.top()), f32::from(e.bounds.bottom()), cx)
@@ -269,7 +275,14 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         // Peeking from the rail, the edge isn't draggable (the rail's is).
         .when(!ws.peek, |d| d.child(crate::rail::edge(ws, cx)))
         .child(
-            div().relative().flex_1().min_h_0().child(list).children(sticky.map(|(key, tabs, dy)| {
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(list)
+                // The selected row's outline, under the sticky header (and the toasts after it).
+                .children(crate::outline::render(ws, ws.sidebar_shown(), ws.window_inactive, crate::outline::Part::Sidebar))
+                .children(sticky.map(|(key, tabs, dy)| {
                 div()
                     .absolute()
                     .top(dy)
@@ -434,6 +447,17 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                 .text_color(if folded { ui.text_secondary } else { ui.text_primary })
                 .child(label),
         )
+        // Optional tab count, a step quieter than the name.
+        .when(ws.config.interface.group_counts, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .ml(px(-5.))
+                    .text_size(px(12. * k))
+                    .text_color(if folded { ui.text_tertiary } else { ui.text_secondary })
+                    .child(format!("({})", tabs.len())),
+            )
+        })
         .when(renamed, |d| {
             // Renamed groups keep the real folder name visible.
             d.child(div().flex_none().text_size(px(10. * k)).font_family("JetBrains Mono").text_color(ui.text_disabled).child(folder.clone()))
@@ -922,14 +946,18 @@ fn row(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
         const R: f32 = 8.;
         // Where the row is this frame, for the selected-tab outline (canvas v3-as).
         let at = ws.selected_row.clone();
-        let (reveal, scroll) = (ws.reveal_row.clone(), ws.sidebar_scroll.clone());
+        let (reveal, scroll, glide) = (ws.reveal_row.clone(), ws.sidebar_scroll.clone(), ws.sidebar_glide.clone());
         el = el
             .child(
                 gpui::canvas(
                     move |b, window, _| {
                         at.set(Some(b));
                         if reveal.take() {
-                            reveal_row(&scroll, b, window);
+                            reveal_row(&scroll, &glide, b, window);
+                        }
+                        // While gliding, draw the next frame too (render steps the offset).
+                        if glide.get().is_some() {
+                            window.request_animation_frame();
                         }
                     },
                     |_, _, _, _| {},
@@ -949,24 +977,99 @@ fn row(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
 }
 
 /// Scroll the sidebar's list so the selected row `b` (as laid out this frame) shows whole,
-/// with a little room above and below; the new offset shows from the next frame.
-fn reveal_row(scroll: &gpui::ScrollHandle, b: gpui::Bounds<gpui::Pixels>, window: &mut gpui::Window) {
+/// with a little room above and below. Going up, the room clears the sticky group header too,
+/// or a row sorted to the top of its group lands under it. The list glides there
+/// (`Glide`), or jumps with Reduce Motion on.
+fn reveal_row(
+    scroll: &gpui::ScrollHandle,
+    glide: &std::rc::Rc<std::cell::Cell<Option<Glide>>>,
+    b: gpui::Bounds<gpui::Pixels>,
+    window: &mut gpui::Window,
+) {
     const ROOM: f32 = 12.;
+    const STICKY: f32 = 26.;
     let view = scroll.bounds();
     if view.size.height <= px(0.) {
         return;
     }
     let mut off = scroll.offset();
-    let y = if b.top() < view.top() {
-        off.y + (view.top() - b.top()) + px(ROOM)
+    let y = if b.top() < view.top() + px(STICKY) {
+        off.y + (view.top() - b.top()) + px(STICKY + ROOM)
     } else if b.bottom() > view.bottom() {
         off.y - (b.bottom() - view.bottom()) - px(ROOM)
     } else {
         return;
     };
-    off.y = y.min(px(0.)).max(-scroll.max_offset().height);
-    scroll.set_offset(off);
+    let to = f32::from(y.min(px(0.)).max(-scroll.max_offset().height));
+    let from = f32::from(off.y);
+    if crate::platform::reduce_motion() || (to - from).abs() < 1. {
+        glide.set(None);
+        off.y = px(to);
+        scroll.set_offset(off);
+    } else {
+        glide.set(Some(Glide::new(from, to)));
+    }
     window.refresh();
+}
+
+/// The sidebar easing its scroll to a revealed row: a critically damped spring (no bounce),
+/// so it starts gently, covers most of the way quickly and settles softly. Longer trips take
+/// a little longer, up to 0.4 s.
+#[derive(Clone, Copy, Debug)]
+pub struct Glide {
+    from: f32,
+    to: f32,
+    start: Instant,
+    /// Seconds to (nearly) arrive.
+    response: f32,
+    /// The offset last set, to notice the list being scrolled some other way.
+    last: f32,
+    /// Frames drawn since arriving. The sticky header is worked out from the last frame's
+    /// layout, so a couple more frames let it catch up (nothing else may redraw the sidebar).
+    settled: u8,
+}
+
+impl Glide {
+    fn new(from: f32, to: f32) -> Self {
+        let response = (0.24 + (to - from).abs() * 0.00012).min(0.4);
+        Glide { from, to, start: Instant::now(), response, last: from, settled: 0 }
+    }
+
+    /// Fraction of the way at `t` seconds; 1 once settled.
+    fn progress(&self, t: f32) -> f32 {
+        if t >= self.response * 1.4 {
+            return 1.;
+        }
+        let w = std::f32::consts::TAU / self.response;
+        1. - (1. + w * t) * (-w * t).exp()
+    }
+}
+
+/// Move the sidebar's scroll one frame along its glide.
+fn step_glide(ws: &Workspace) {
+    let Some(mut g) = ws.sidebar_glide.get() else { return };
+    let h = &ws.sidebar_scroll;
+    let mut off = h.offset();
+    // Scrolled some other way meanwhile (dragging the scrollbar, a drag near the edge): stop.
+    if (f32::from(off.y) - g.last).abs() > 0.5 {
+        ws.sidebar_glide.set(None);
+        return;
+    }
+    if g.settled > 0 {
+        g.settled += 1;
+        ws.sidebar_glide.set((g.settled <= 3).then_some(g));
+        return;
+    }
+    let p = g.progress(g.start.elapsed().as_secs_f32());
+    let max = f32::from(h.max_offset().height).max(0.);
+    let y = (g.from + (g.to - g.from) * p).clamp(-max, 0.);
+    off.y = px(y);
+    h.set_offset(off);
+    g.last = y;
+    if p >= 1. {
+        g.settled = 1;
+    }
+    ws.sidebar_glide.set(Some(g));
 }
 
 /// The see-through sidebar's background (canvas v3-ar): the sidebar color with a notch where

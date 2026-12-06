@@ -2,7 +2,7 @@
 //! around the selected row, up and down the sidebar's edge, and around the
 //! terminal to the window's right edge. The row is the neck, the terminal the mouth.
 
-use gpui::{canvas, point, px, AnyElement, Bounds, Hsla, IntoElement, PathBuilder, Pixels, Point, Styled, Window};
+use gpui::{canvas, point, px, AnyElement, Bounds, ContentMask, Hsla, IntoElement, PathBuilder, Pixels, Point, Styled};
 
 use crate::rail::Shown;
 use crate::workspace::Workspace;
@@ -17,7 +17,16 @@ const EDGE: f32 = 1.;
 /// macOS window corner radius; square in full screen.
 const WINDOW_R: f32 = 16.;
 
-pub fn render(ws: &Workspace, shown: Shown, inactive: bool, window: &Window) -> Option<AnyElement> {
+/// Which half of the outline: the terminal side draws over everything (it runs along the
+/// terminal's edges); the sidebar side, around the selected row, is drawn inside the sidebar
+/// under its sticky group header and toasts, so it never crosses a group name or a notice.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Terminal,
+    Sidebar,
+}
+
+pub fn render(ws: &Workspace, shown: Shown, inactive: bool, part: Part) -> Option<AnyElement> {
     if !ws.config.interface.selected_outline || ws.tabs.is_empty() {
         return None;
     }
@@ -28,6 +37,9 @@ pub fn render(ws: &Workspace, shown: Shown, inactive: bool, window: &Window) -> 
         Shown::Rail => (crate::rail::RAIL_W, false),
         Shown::Hidden => return None,
     };
+    if part == Part::Sidebar && !neck {
+        return None;
+    }
     let tab = ws.tabs.get(ws.active)?;
     let base = ws.group_color(&tab.group).unwrap_or(ws.ui.accent);
     let mut a = if ws.theme.is_dark() { 0.8 } else { 0.9 };
@@ -39,26 +51,38 @@ pub fn render(ws: &Workspace, shown: Shown, inactive: bool, window: &Window) -> 
     let side = if ws.translucent() { ws.side_bg() } else { ws.ui.bg_sidebar };
     let row = ws.selected_row.clone();
     let viewport = ws.sidebar_scroll.clone();
-    let rw = if window.is_fullscreen() { 0. } else { WINDOW_R };
     Some(
         canvas(
             |_, _, _| (),
-            move |bounds, _, window, _| {
+            move |here, _, window, _| {
+                // Drawn in window points: the workspace fills the window from its origin.
+                let bounds = Bounds { origin: Point::default(), size: window.viewport_size() };
+                let rw = if window.is_fullscreen() { 0. } else { WINDOW_R };
                 // The row reports itself during prepaint, so this frame's position is known.
                 let row = row.get().filter(|r| neck && half_visible(*r, viewport.bounds()));
                 let rows = row.map(|r| {
                     (f32::from(r.left() - bounds.left()), f32::from(r.top() - bounds.top()), f32::from(r.bottom() - bounds.top()))
                 });
-                for p in pockets(bounds, s, rows) {
-                    if let Ok(path) = p.build() {
-                        window.paint_path(path, side);
+                // The sidebar side: inside the sidebar's list, left of its edge.
+                // The terminal side: from the sidebar's edge rightwards.
+                let clip = match part {
+                    Part::Sidebar => Bounds::from_corners(here.origin, point(bounds.left() + px(s), here.bottom())),
+                    Part::Terminal => Bounds::from_corners(point(bounds.left() + px(s), bounds.top()), bounds.bottom_right()),
+                };
+                window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+                    if part == Part::Terminal {
+                        for p in pockets(bounds, s, rows) {
+                            if let Ok(path) = p.build() {
+                                window.paint_path(path, side);
+                            }
+                        }
                     }
-                }
-                for p in paths(bounds, s, rows, rw) {
-                    if let Ok(path) = p.build() {
-                        window.paint_path(path, color);
+                    for p in paths(bounds, s, rows, rw) {
+                        if let Ok(path) = p.build() {
+                            window.paint_path(path, color);
+                        }
                     }
-                }
+                });
             },
         )
         .absolute()

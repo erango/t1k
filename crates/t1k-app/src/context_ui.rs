@@ -894,15 +894,13 @@ pub fn switch(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
         let on = tab == which;
         div()
             .id(id)
-            .px(px(8.))
+            // Plain text tabs (canvas v3-bg A): weight and brightness say which is on.
             .h(px(22.))
-            .rounded(px(5.))
             .flex()
             .items_center()
-            .text_size(px(12.5 * k))
-            .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+            .text_size(px(13. * k))
+            .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
             .text_color(if on { ui.text_primary } else { ui.text_tertiary })
-            .when(on, |d| d.bg(ui.bg_control))
             .hover(move |d| d.text_color(ui.text_primary))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -915,7 +913,7 @@ pub fn switch(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
             }))
             .child(label)
     };
-    div().flex().items_center().gap(px(2.)).child(seg("panel-outputs", "Outputs", PanelTab::Outputs)).child(seg("panel-context", "Context", PanelTab::Context))
+    div().flex().items_center().gap(px(14.)).child(seg("panel-outputs", "Outputs", PanelTab::Outputs)).child(seg("panel-context", "Context", PanelTab::Context))
 }
 
 #[cfg(test)]

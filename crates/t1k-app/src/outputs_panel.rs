@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
-use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Context, Div, FontWeight, Hsla, KeyDownEvent, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Context, Div, FontWeight, Hsla, KeyDownEvent, MouseButton, SharedString, Window};
 use t1k_agent::outputs::{Kind, Output};
 use t1k_themes::UiColors;
 
@@ -91,6 +91,34 @@ impl PrInfo {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelMenu {
+    Scope,
+    Filter,
+}
+
+/// A section heading as shown (canvas v3-bg A: sentence case); its key stays the label.
+fn heading(label: &str) -> &'static str {
+    match label {
+        "PULL REQUESTS" => "Pull requests",
+        "DOCS + ARTIFACTS" => "Docs and artifacts",
+        "TICKETS" => "Tickets",
+        "DEPLOYS" => "Deploys",
+        _ => "Files",
+    }
+}
+
+/// The kinds a section holds, for "Show only" on its heading.
+fn section_kind(label: &str) -> Option<Kind> {
+    match label {
+        "PULL REQUESTS" => Some(Kind::Pr),
+        "TICKETS" => Some(Kind::Ticket),
+        "DEPLOYS" => Some(Kind::Deploy),
+        "FILES" => Some(Kind::File),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct PanelState {
     pub open: bool,
@@ -102,6 +130,8 @@ pub struct PanelState {
     pub tab: crate::context_ui::PanelTab,
     pub scope: Scope,
     pub filter: Option<Kind>,
+    /// The header's open menu: where outputs come from, or which kinds show (canvas v3-bg A).
+    pub menu: Option<PanelMenu>,
     /// The folded "N artifact links" row is open.
     pub links_open: bool,
     /// Sections showing everything, past the limit (by section label).
@@ -548,34 +578,47 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let all = ws.outputs_in_scope();
     let items: Vec<&(usize, Output)> = all.iter().filter(|(_, o)| ws.panel.filter.is_none_or(|k| o.kind == k)).collect();
 
-    let seg = |id: &str, label: &str, on: bool| {
-        div()
-            .id(SharedString::from(format!("scope-{id}")))
-            .px(px(8.))
-            .h(px(22.))
-            .rounded(px(5.))
-            .flex()
-            .items_center()
-            .text_size(px(12. * k))
-            .text_color(if on { ui.text_primary } else { ui.text_tertiary })
-            .when(on, |d| d.bg(ui.bg_control))
-            .hover(move |d| d.text_color(ui.text_primary))
-            .child(label.to_string())
-    };
     let scope = ws.panel.scope;
     // Claude tabs get a Context tab beside Outputs (canvas v3-au); others only Outputs.
     let ctx_tab = ws.ctx_debug.is_some() || ws.tabs.get(ws.active).and_then(|t| t.agent.as_ref()).is_some_and(crate::context_ui::has_details);
     let on_context = ctx_tab && ws.panel.tab == crate::context_ui::PanelTab::Context;
     let title = if ctx_tab {
-        div().flex_1().ml(px(2.)).child(crate::context_ui::switch(ws, cx))
+        div().flex_1().ml(px(4.)).child(crate::context_ui::switch(ws, cx))
     } else {
-        div().flex_1().ml(px(2.)).text_size(px(13. * k)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child("Outputs")
+        div().flex_1().ml(px(4.)).text_size(px(13. * k)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child("Outputs")
     };
+    // One line of controls (canvas v3-bg A): where outputs come from is a menu, and so are
+    // the kinds shown.
+    let menu_btn = |id: &'static str, which: PanelMenu| {
+        let open = ws.panel.menu == Some(which);
+        div()
+            .id(id)
+            .h(px(26.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .cursor_pointer()
+            .when(open, |d| d.bg(ui.bg_hover))
+            .hover(move |d| d.bg(ui.bg_hover))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.panel.menu = if this.panel.menu == Some(which) { None } else { Some(which) };
+                cx.notify();
+            }))
+    };
+    let scope_label = match scope {
+        Scope::Tab => "This tab",
+        Scope::Project => "This project",
+        Scope::All => "All tabs",
+    };
+    let filtering = ws.panel.filter.is_some();
     let header = div()
-        .h(px(38.))
+        .h(px(44.))
         .flex_none()
         .pl(px(8.))
-        .pr(px(14.))
+        .pr(px(10.))
         .flex()
         .items_center()
         .gap(px(4.))
@@ -594,21 +637,20 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .child(crate::icons::collapse_right(ui.text_tertiary)),
         )
         .child(title)
-        .when(!on_context, |d| d.child(seg("tab", "Tab", scope == Scope::Tab).on_click(cx.listener(|this, _, _, cx| {
-            this.panel.scope = Scope::Tab;
-            this.refresh_prs(cx);
-            cx.notify();
-        })))
-        .child(seg("project", "Project", scope == Scope::Project).on_click(cx.listener(|this, _, _, cx| {
-            this.panel.scope = Scope::Project;
-            this.refresh_prs(cx);
-            cx.notify();
-        })))
-        .child(seg("all", "All", scope == Scope::All).on_click(cx.listener(|this, _, _, cx| {
-            this.panel.scope = Scope::All;
-            this.refresh_prs(cx);
-            cx.notify();
-        }))));
+        .when(!on_context, |d| {
+            d.child(
+                menu_btn("outputs-filter", PanelMenu::Filter)
+                    .tooltip(crate::tooltip::text(ui, "Show only one kind".to_string()))
+                    .when(filtering, |d| d.bg(ui.bg_control))
+                    .child(crate::icons::sliders_at(if filtering { ui.text_primary } else { ui.text_tertiary }, 14.))
+                    .when_some(ws.panel.filter, |d, f| d.child(div().text_size(px(12. * k)).text_color(ui.text_primary).child(f.label()))),
+            )
+            .child(
+                menu_btn("outputs-scope", PanelMenu::Scope)
+                    .child(div().text_size(px(12. * k)).text_color(ui.text_secondary).child(scope_label))
+                    .child(crate::icons::caret(ui.text_tertiary, true)),
+            )
+        });
     if on_context {
         return div()
             .id("outputs-panel")
@@ -625,25 +667,74 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .into_any_element();
     }
 
-    // Filter chips: only kinds present, with counts.
-    let mut chips = div().flex().flex_wrap().gap(px(4.)).px(px(12.)).pb(px(8.));
     let filter = ws.panel.filter;
-    chips = chips.child(seg("k-all", &format!("All {}", all.len()), filter.is_none()).on_click(cx.listener(|this, _, _, cx| {
-        this.panel.filter = None;
-        cx.notify();
-    })));
-    for k in Kind::ALL {
-        let n = all.iter().filter(|(_, o)| o.kind == k).count();
-        if n == 0 {
-            continue;
+    // The open header menu, under the header on the right.
+    let menu = ws.panel.menu.filter(|_| !on_context).map(|which| {
+        let item = |id: SharedString, text: String, n: Option<usize>, on: bool| {
+            div()
+                .id(id)
+                .h(px(28.))
+                .px(px(8.))
+                .rounded(px(5.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .hover(move |d| d.bg(ui.bg_selected))
+                .text_size(px(12.5 * k))
+                .text_color(ui.text_primary)
+                .child(div().w(px(12.)).flex_none().text_color(ui.text_secondary).child(if on { "\u{2713}" } else { "" }))
+                .child(div().flex_1().child(text))
+                .children(n.map(|n| div().text_color(ui.text_tertiary).child(n.to_string())))
+        };
+        let mut m = div()
+            .id("outputs-menu")
+            .absolute()
+            .top(px(40.))
+            .right(px(10.))
+            .w(px(220.))
+            .p(px(5.))
+            .rounded(px(9.))
+            .bg(ui.bg_raised)
+            .border_1()
+            .border_color(ui.border)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        match which {
+            PanelMenu::Scope => {
+                for (sc, text) in [(Scope::Tab, "This tab"), (Scope::Project, "This project"), (Scope::All, "All tabs")] {
+                    m = m.child(item(SharedString::from(format!("scope-{text}")), text.into(), None, scope == sc).on_click(cx.listener(move |this, _, _, cx| {
+                        this.panel.scope = sc;
+                        this.panel.menu = None;
+                        this.refresh_prs(cx);
+                        cx.notify();
+                    })));
+                }
+            }
+            PanelMenu::Filter => {
+                m = m.child(item("k-all".into(), "Everything".into(), Some(all.len()), filter.is_none()).on_click(cx.listener(|this, _, _, cx| {
+                    this.panel.filter = None;
+                    this.panel.menu = None;
+                    cx.notify();
+                })));
+                m = m.child(div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(ui.border));
+                for kd in Kind::ALL {
+                    let n = all.iter().filter(|(_, o)| o.kind == kd).count();
+                    if n == 0 {
+                        continue;
+                    }
+                    m = m.child(item(SharedString::from(format!("k-{}", kd.label())), kd.label().into(), Some(n), filter == Some(kd)).on_click(cx.listener(move |this, _, _, cx| {
+                        this.panel.filter = Some(kd);
+                        this.panel.menu = None;
+                        cx.notify();
+                    })));
+                }
+            }
         }
-        chips = chips.child(
-            seg(k.label(), &format!("{} {n}", k.label()), filter == Some(k)).on_click(cx.listener(move |this, _, _, cx| {
-                this.panel.filter = if this.panel.filter == Some(k) { None } else { Some(k) };
-                cx.notify();
-            })),
-        );
-    }
+        m
+    });
 
     let mut list = div()
         .id("outputs-list")
@@ -665,9 +756,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     // The demo's files are made up: they'd all read as deleted.
     let demo = crate::demo::on();
     let mut n = 0usize;
-    // Each section shown takes the next rainbow color (the groups' pastels), so a few
-    // sections make a rainbow: its heading, and its rows' icons.
-    let dark = ws.theme.is_dark();
+    // Sections drawn so far (the first sits closer to the header).
     let mut hue_n = 0u8;
     ws.panel.shown_sections.borrow_mut().clear();
     for (label, kinds) in sections {
@@ -712,22 +801,29 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         let hidden = if folds && !expanded { rest.len() - room } else { 0 };
         let shown = rest.len() - hidden;
         let mut rows: Vec<Row> = pinned.into_iter().chain(rest.into_iter().take(shown)).map(|x| Row::Out(x, false)).collect();
-        if folds {
-            let more = if label == "PULL REQUESTS" { format!("+{hidden} merged or closed") } else { format!("+{hidden} more") };
-            rows.push(Row::Fold { open: expanded, text: if expanded { "Show fewer".into() } else { more } });
+        let fold = folds.then(|| {
+            let more = if label == "PULL REQUESTS" { format!("{hidden} merged or closed") } else { format!("{hidden} more") };
+            (expanded, if expanded { "Show fewer".to_string() } else { more })
+        });
+        let del = (!deleted.is_empty()).then_some((deleted.len(), ws.panel.show_deleted));
+        // "N more" and "N deleted" share one quiet line (canvas v3-bg A).
+        match (fold, del) {
+            (Some((open, text)), Some((n, dopen))) => rows.push(Row::Both { open, text, n, dopen }),
+            (Some((open, text)), None) => rows.push(Row::Fold { open, text }),
+            (None, Some((n, open))) => rows.push(Row::Deleted { n, open }),
+            (None, None) => {}
         }
         if folded {
             rows.clear();
-        } else if !deleted.is_empty() {
-            rows.push(Row::Deleted { n: deleted.len(), open: ws.panel.show_deleted });
-            if ws.panel.show_deleted {
-                rows.extend(deleted.into_iter().map(|x| Row::Out(x, true)));
-            }
+        } else if ws.panel.show_deleted {
+            rows.extend(deleted.into_iter().map(|x| Row::Out(x, true)));
         }
         hue_n += 1;
         ws.panel.shown_sections.borrow_mut().push(label);
-        let tone = crate::groups::rainbow(hue_n, dark);
+        // Gray (canvas v3-bg A): spacing tells sections apart; color is for PR states.
+        let tone = ui.text_tertiary;
         let at_cursor = ws.panel.cursor == Some(label);
+        let first_section = hue_n == 1;
         // PRs: when their status was fetched, and a refresh for all of them.
         let pr_head = (label == "PULL REQUESTS").then(|| {
             let oldest = oldest_fetch;
@@ -735,8 +831,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             let waiting = ws.panel.refreshed_at.is_some_and(|t| t.elapsed() < REFRESH_EVERY);
             let when = if let Some(s) = pr_summary.clone() { s } else { match (refreshing, oldest) {
                 (true, _) => "refreshing…".to_string(),
-                (_, Some(t)) if t.elapsed().as_secs() < 60 => "updated just now".to_string(),
-                (_, Some(t)) => format!("updated {} ago", crate::usage::span(t.elapsed().as_secs() as i64)),
+                (_, Some(t)) if t.elapsed().as_secs() < 60 => "just now".to_string(),
+                (_, Some(t)) => format!("{} ago", crate::usage::span(t.elapsed().as_secs() as i64)),
                 (_, None) => "not fetched yet".to_string(),
             } };
             div()
@@ -745,10 +841,13 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .items_center()
                 .justify_end()
                 .gap(px(6.))
-                .child(div().text_size(px(10.5 * k)).font_weight(FontWeight::NORMAL).text_color(ui.text_tertiary).child(when))
+                .child(div().text_size(px(11.5 * k)).font_weight(FontWeight::NORMAL).text_color(ui.text_disabled).child(when))
                 .child(
                     div()
                         .id("pr-refresh")
+                        // Shows while the heading is hovered.
+                        .invisible()
+                        .group_hover(SharedString::from(format!("sec-{label}")), |s| s.visible())
                         .size(px(20.))
                         .rounded(px(4.))
                         .flex()
@@ -767,19 +866,22 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .child("↻"),
                 )
         });
+        let only = section_kind(label).filter(|_| filter.is_none());
+        let group = SharedString::from(format!("sec-{label}"));
         list = list.child(
             div()
                 .id(SharedString::from(format!("section-{label}")))
+                .group(group.clone())
                 .flex_none()
-                .h(px(24.))
-                .mt(px(6.))
+                .h(px(28.))
+                .mt(px(if first_section { 6. } else { 22. }))
                 .px(px(10.))
                 .rounded(px(6.))
                 .flex()
                 .items_center()
                 .gap(px(6.))
                 .cursor_pointer()
-                .hover(move |d| d.bg(ui.bg_selected))
+                .hover(move |d| d.bg(ui.bg_hover))
                 .when(at_cursor, |d| d.bg(ui.bg_selected))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     // Keep focus here for ←→ (the workspace would hand it back to the terminal).
@@ -788,13 +890,35 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     this.panel.cursor = Some(label);
                     window.focus(&this.panel_focus);
                 }))
-                .text_size(px(10.5 * k))
+                .text_size(px(12. * k))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tone)
+                .text_color(ui.text_secondary)
+                .child(heading(label))
+                .child(div().font_weight(FontWeight::NORMAL).text_color(ui.text_disabled).child(total.to_string()))
                 .child(crate::icons::caret(ui.text_disabled, !folded))
-                .child(label)
-                // Same font as the label, so the count sits on its line.
-                .child(div().text_color(ui.text_disabled).child(total.to_string()))
+                .child(div().flex_1())
+                // "Show only" this kind, while the heading is hovered (the filter menu has them all).
+                .children(only.map(|kd| {
+                    div()
+                        .id(SharedString::from(format!("only-{label}")))
+                        .invisible()
+                        .group_hover(group.clone(), |s| s.visible())
+                        .h(px(20.))
+                        .px(px(6.))
+                        .rounded(px(4.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.5 * k))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(ui.text_tertiary)
+                        .hover(move |d| d.text_color(ui.text_primary))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.panel.filter = Some(kd);
+                            cx.notify();
+                        }))
+                        .child("Show only")
+                }))
                 .children(pr_head),
         );
         for row in rows {
@@ -807,6 +931,34 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         }
                         cx.notify();
                     })));
+                    continue;
+                }
+                Row::Both { open, text, n, dopen } => {
+                    let part = |id: SharedString, t: String| {
+                        div().id(id).px(px(4.)).rounded(px(4.)).cursor_pointer().hover(move |d| d.text_color(ui.text_primary)).child(t)
+                    };
+                    list = list.child(
+                        div()
+                            .h(px(28.))
+                            .flex_none()
+                            .pl(px(38.))
+                            .flex()
+                            .items_center()
+                            .text_size(px(12. * k))
+                            .text_color(ui.text_tertiary)
+                            .child(part(SharedString::from(format!("fold-{label}")), text).on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.panel.expanded.remove(label) {
+                                    this.panel.expanded.insert(label);
+                                }
+                                cx.notify();
+                            })))
+                            .child(div().text_color(ui.text_disabled).child("\u{b7}"))
+                            .child(part("deleted-files".into(), if dopen { "Hide deleted".to_string() } else { format!("{n} deleted") }).on_click(cx.listener(|this, _, _, cx| {
+                                this.panel.show_deleted = !this.panel.show_deleted;
+                                cx.notify();
+                            }))),
+                    );
+                    let _ = open;
                     continue;
                 }
                 Row::Deleted { n, open } => {
@@ -911,25 +1063,33 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     Some(t) => format!("{} {}", if merged { "merged" } else { "closed" }, ago(t)),
                     None => age(o.at),
                 };
-                let rid = row_id.clone();
+                let num = format!("#{}", o.label.rsplit('#').next().unwrap_or(&o.label));
                 list = list.child(
                     div()
                         .id(row_id.clone())
                         .group(row_id.clone())
-                        .h(px(34.))
+                        .h(px(46.))
                         .flex_none()
                         .relative()
                         .px(px(10.))
                         .rounded(px(6.))
                         .flex()
                         .items_center()
-                        .gap(px(10.))
+                        .gap(px(12.))
                         .hover(move |d| d.bg(ui.bg_hover))
                         .on_click(open)
-                        .child(div().size(px(28.)).flex_none().flex().items_center().justify_center().child(crate::icons::artifact(if merged { "merge" } else { "pr-closed" }, if merged { crate::github::merged() } else { crate::github::closed() }, 16.)))
-                        .child(div().flex_none().text_size(px(12. * k)).font_family("JetBrains Mono").text_color(ui.text_secondary).child(format!("#{}", o.label.rsplit('#').next().unwrap_or(&o.label))))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.5 * k)).text_color(ui.text_secondary).child(title))
-                        .child(div().flex_none().text_size(px(11.5 * k)).text_color(ui.text_tertiary).group_hover(rid, |s| s.invisible()).child(when))
+                        // The state's color stays (open, merged, closed at a glance).
+                        .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().child(crate::icons::artifact(if merged { "merge" } else { "pr-closed" }, if merged { crate::github::merged() } else { crate::github::closed() }, 16.)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(div().truncate().text_size(px(12.5 * k)).text_color(ui.text_primary).child(if title.is_empty() { num.clone() } else { title }))
+                                .child(div().truncate().text_size(px(11.5 * k)).text_color(ui.text_tertiary).child(format!("{num} \u{b7} {when}"))),
+                        )
                         .child(hover_buttons.absolute().right(px(6.)).top_0().bottom_0().items_center().pl(px(8.)).bg(ui.bg_hover)),
                 );
                 continue;
@@ -1039,21 +1199,20 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 div()
                     .id(row_id.clone())
                     .group(row_id.clone())
-                    .h(px(28.))
+                    .h(px(30.))
                     .flex_none()
                     .relative()
                     .px(px(10.))
                     .rounded(px(6.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(12.))
                     .hover(move |d| d.bg(ui.bg_hover))
                     .tooltip(crate::tooltip::text(ui, tip))
                     // A deleted file: nothing to open, only its path to copy.
                     .when(!gone, |d| d.on_click(open))
                     .when(gone, |d| d.opacity(0.6))
-                    // The kind's icon in the section's rainbow color, in a 20 pt slot so every
-                    // title lines up.
+                    // The kind's icon, gray, in a 20 pt slot so every title lines up.
                     .child(
                         div().size(px(20.)).flex_none().flex().items_center().justify_center().map(|d| match glyph {
                             Some(g) => d.child(crate::icons::artifact(g, if gone { ui.text_disabled } else { tone }, if o.kind == Kind::Ticket { 14. } else { 16. })),
@@ -1061,7 +1220,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         }),
                     )
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.5 * k)).text_color(ui.text_primary).child(o.label.clone()))
-                    .child(div().flex_none().font_family("JetBrains Mono").text_size(px(10.5 * k)).text_color(ui.text_tertiary).child(when))
+                    .child(div().flex_none().text_size(px(11.5 * k)).text_color(ui.text_disabled).child(when))
                     // Over the text on hover instead of beside it, so names and descriptions get the
                     // full width the rest of the time.
                     .child(hover_buttons.absolute().right(px(6.)).top_0().bottom_0().items_center().pl(px(8.)).bg(ui.bg_hover)),
@@ -1084,7 +1243,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         cx.notify();
                     }))
                     .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().child(crate::icons::artifact("link", ui.text_tertiary, 16.)))
-                    .child(div().flex_1().text_size(px(12.5 * k)).text_color(ui.text_secondary).child(if links_open { "Hide artifact links".to_string() } else { format!("{links} more artifact links") }))
+                    .child(div().flex_1().text_size(px(12.5 * k)).text_color(ui.text_secondary).child(if links_open { "Hide artifact links".to_string() } else { format!("{links} more links") }))
                     .child(crate::icons::caret(ui.text_tertiary, links_open)),
             );
         }
@@ -1094,10 +1253,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let fired: Vec<crate::triggers::Fired> = ws.tabs.get(ws.active).and_then(|t| ws.trig.log.get(&t.id)).map(|l| l.iter().rev().take(12).cloned().collect()).unwrap_or_default();
     if !fired.is_empty() && scope == Scope::Tab {
         use crate::triggers::RunEnd;
-        hue_n += 1;
-        let tone = crate::groups::rainbow(hue_n, dark);
+        let tone = ui.text_tertiary;
         list = list.child(
-            div().h(px(24.)).mt(px(6.)).px(px(10.)).flex().items_center().gap(px(6.)).text_size(px(10.5 * k)).font_weight(FontWeight::SEMIBOLD).text_color(tone).child("TRIGGERS").child(div().text_color(ui.text_disabled).child(fired.len().to_string())),
+            div().h(px(28.)).mt(px(if hue_n == 0 { 6. } else { 22. })).px(px(10.)).flex().items_center().gap(px(6.)).text_size(px(12. * k)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_secondary).child("Triggers").child(div().font_weight(FontWeight::NORMAL).text_color(ui.text_disabled).child(fired.len().to_string())),
         );
         let clock = |t: SystemTime| crate::usage::clock(t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
         for f in fired {
@@ -1238,7 +1396,6 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         .flex_col()
         .bg(ui.bg_sidebar.opacity(ws.config.window.alpha()))
         .child(header)
-        .child(chips)
         .child(
             div()
                 .flex_1()
@@ -1248,6 +1405,14 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .child(crate::scroll_bar::overlay(&ws.outputs_scroll, &ws.outputs_bar, ui.text_tertiary)),
         )
         .child(edge(ws, cx))
+        // An open menu closes on a click anywhere else in the panel.
+        .when(menu.is_some(), |d| {
+            d.child(div().id("outputs-menu-away").absolute().inset_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.panel.menu = None;
+                cx.notify();
+            })))
+        })
+        .children(menu)
         .into_any_element()
 }
 
@@ -1402,6 +1567,7 @@ enum Row<'a> {
     Out(Item<'a>, bool),
     Fold { open: bool, text: String },
     Deleted { n: usize, open: bool },
+    Both { open: bool, text: String, n: usize, dopen: bool },
 }
 
 /// A quiet 28 pt row that folds or unfolds part of a section (canvas v3-at A).
@@ -1414,7 +1580,7 @@ fn fold_row(ui: UiColors, k: f32, id: SharedString, text: String, open: bool) ->
         .rounded(px(6.))
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(12.))
         .cursor_pointer()
         .hover(move |d| d.bg(ui.bg_hover))
         .child(div().w(px(20.)).flex_none())
