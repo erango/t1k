@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.26</title>
+      <pubDate>Mon, 07 Dec 2026 01:02:30 +0200</pubDate>
+      <sparkle:version>0.1.26</sparkle:version>
+      <sparkle:shortVersionString>0.1.26</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.26</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>Toasts at the bottom of the sidebar (Closed … · Undo, notices) are inverted, so they stand out from the sidebar in every theme.</li><li>Selecting a tab that&#x27;s scrolled out of view glides the sidebar to it, clear of the sticky group header.</li><li>The selected tab&#x27;s outline no longer draws over the sticky group header or the toasts at the bottom of the sidebar.</li><li>A calmer Outputs panel: one line of controls (a filter menu and a This tab / project / all menu), gray headings with more room between sections, and two-line merged PRs. PR icons keep their state colors.</li><li>New setting: Settings › Interface › Sidebar › Tab counts on groups shows how many tabs each group has. Off by default.</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.26/T1K-0.1.26.zip" type="application/octet-stream" sparkle:edSignature="Ji2pTdH0kq7iIkbhdOWq4xE18IeMHgHrjrOHgbQDRk7WjbRtEsD67lFS8tT5kFsHg01moS7h+FdpveB724XzAw==" length="13658824" />
+    </item>
+    <item>
       <title>T1K 0.1.25</title>
       <pubDate>Sat, 05 Dec 2026 15:08:17 +0200</pubDate>
       <sparkle:version>0.1.25</sparkle:version>
