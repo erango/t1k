@@ -1515,6 +1515,7 @@ fn detect_links(
             map.insert((col, row), id);
         }
     }
+    trim_osc_links(&grid, &mut links, &mut map);
 
     let mut r = 0;
     while r < rows {
@@ -1588,6 +1589,52 @@ fn detect_links(
         }
     }
     (links, map)
+}
+
+/// Programs that linkify URLs themselves (Claude Code) sometimes take the punctuation after
+/// one into the OSC 8 link, as in "[PR](https://…/pull/573)". When a link's text ends with
+/// what a URL never ends with (a full stop, an unbalanced ")") and its URI ends the same way,
+/// drop that tail from both.
+fn trim_osc_links(grid: &[Vec<char>], links: &mut [Link], map: &mut HashMap<(usize, usize), usize>) {
+    let mut cells: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    for (&(c, r), &id) in map.iter() {
+        cells.entry(id).or_default().push((r, c));
+    }
+    let cols = grid.first().map_or(0, |g| g.len());
+    for (id, mut at) in cells {
+        let Link::Url(uri) = &links[id] else { continue };
+        at.sort_unstable();
+        // One link can show in several places: trim each run of adjacent cells.
+        let mut runs: Vec<Vec<(usize, usize)>> = Vec::new();
+        for p in at {
+            let joins = runs.last().and_then(|r| r.last()).is_some_and(|&(r, c)| (r, c + 1) == p || (c + 1 == cols && (r + 1, 0) == p));
+            if joins {
+                runs.last_mut().unwrap().push(p);
+            } else {
+                runs.push(vec![p]);
+            }
+        }
+        let mut new_uri = None;
+        for run in runs {
+            let text: Vec<char> = run.iter().map(|&(r, c)| grid[r][c]).collect();
+            let keep = crate::links::trim_trailing(&text, 0, text.len());
+            let tail: String = text[keep..].iter().collect();
+            if tail.is_empty() || keep == 0 || !uri.ends_with(&tail) {
+                continue;
+            }
+            let u: Vec<char> = uri.chars().collect();
+            if crate::links::trim_trailing(&u, 0, u.len()) + tail.chars().count() != u.len() {
+                continue;
+            }
+            for &(r, c) in &run[keep..] {
+                map.remove(&(c, r));
+            }
+            new_uri = Some(uri[..uri.len() - tail.len()].to_string());
+        }
+        if let Some(u) = new_uri {
+            links[id] = Link::Url(u);
+        }
+    }
 }
 
 /// A URL running to the right edge (within a few columns) that the next row seems to carry
@@ -2556,4 +2603,41 @@ fn arrow(dir: u8, app_cursor: bool) -> &'static [u8] {
 
 fn repeat(key: &[u8], n: usize) -> Vec<u8> {
     key.iter().copied().cycle().take(key.len() * n).collect()
+}
+
+#[cfg(test)]
+mod osc_trim_tests {
+    use super::trim_osc_links;
+    use crate::links::Link;
+    use std::collections::HashMap;
+
+    /// Lay `text` out on one row and mark `[a, b)` as an OSC 8 link to `uri`.
+    fn run(text: &str, a: usize, b: usize, uri: &str) -> (String, Vec<usize>) {
+        let grid = vec![text.chars().collect::<Vec<_>>()];
+        let mut links = vec![Link::Url(uri.into())];
+        let mut map: HashMap<(usize, usize), usize> = (a..b).map(|c| ((c, 0), 0)).collect();
+        trim_osc_links(&grid, &mut links, &mut map);
+        let mut cols: Vec<usize> = map.keys().map(|&(c, _)| c).collect();
+        cols.sort_unstable();
+        let Link::Url(u) = &links[0] else { unreachable!() };
+        (u.clone(), cols)
+    }
+
+    #[test]
+    fn markdown_paren_dropped() {
+        let t = "[PR](https://a.com/pull/5) to";
+        let (u, cols) = run(t, 5, 26, "https://a.com/pull/5)");
+        assert_eq!(u, "https://a.com/pull/5");
+        assert_eq!(cols, (5..25).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn balanced_and_custom_text_kept() {
+        let t = "https://en.wikipedia.org/wiki/Foo_(bar)";
+        assert_eq!(run(t, 0, t.len(), t).0, t);
+        // Link text that isn't the URL ("see docs.") keeps its URI.
+        let (u, cols) = run("see docs.", 4, 9, "https://a.com/docs");
+        assert_eq!(u, "https://a.com/docs");
+        assert_eq!(cols.len(), 5);
+    }
 }

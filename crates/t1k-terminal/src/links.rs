@@ -187,7 +187,7 @@ pub fn find_emails(chars: &[char]) -> Vec<(usize, usize, String)> {
 }
 
 /// Drop trailing punctuation and unbalanced closing brackets, e.g. "(see https://x.com/a)."
-fn trim_trailing(chars: &[char], start: usize, mut end: usize) -> usize {
+pub(crate) fn trim_trailing(chars: &[char], start: usize, mut end: usize) -> usize {
     loop {
         let Some(&last) = chars[start..end].last() else { return end };
         let drop = match last {
