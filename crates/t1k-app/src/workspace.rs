@@ -863,6 +863,7 @@ impl Workspace {
         // mid-drag with the pointer at x.
         match std::env::var("T1K_DEBUG_SIDEBAR").as_deref() {
             Ok("rail") => this.sidebar_open = false,
+            Ok("active") => this.config.sidebar.active_only = true,
             Ok("hidden") => {
                 this.sidebar_open = false;
                 this.config.sidebar.collapsed = "hidden".into();
@@ -2792,6 +2793,41 @@ impl Workspace {
     }
 
     /// Tabs folded into "+N quiet" in calm mode: nothing to see, not selected.
+    /// Kept by the sidebar's Active only filter (canvas v3-bh): something is going on, or it's
+    /// the tab you're on (picked from ⌘P, it shows while selected).
+    pub fn is_active_tab(&self, i: usize) -> bool {
+        let t = &self.tabs[i];
+        i == self.active
+            || t.unread
+            || t.needs_you()
+            || t.watching().is_some()
+            || self.restore_holds(&t.id)
+            || matches!(t.status(), Some(Status::Working | Status::NeedsInput { .. } | Status::Error { .. }))
+    }
+
+    /// The sidebar's groups, less the tabs the Active only filter hides (and groups left empty).
+    pub fn sidebar_groups(&self) -> Vec<(PathBuf, Vec<usize>)> {
+        let groups = self.grouped();
+        if !self.config.sidebar.active_only {
+            return groups;
+        }
+        groups
+            .into_iter()
+            .filter_map(|(k, tabs)| {
+                let tabs: Vec<usize> = tabs.into_iter().filter(|&i| self.is_active_tab(i)).collect();
+                (!tabs.is_empty()).then_some((k, tabs))
+            })
+            .collect()
+    }
+
+    pub fn toggle_active_only(&mut self, cx: &mut Context<Self>) {
+        let v = !self.config.sidebar.active_only;
+        crate::config::set_value(&["sidebar", "active_only"], v.into());
+        self.config.sidebar.active_only = v;
+        self.reveal_in_sidebar(self.active);
+        cx.notify();
+    }
+
     pub fn is_quiet(&self, i: usize) -> bool {
         let t = &self.tabs[i];
         i != self.active
@@ -3391,6 +3427,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.step(1, window, cx)))
             .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(|this, _: &ToggleActiveOnly, _, cx| this.toggle_active_only(cx)))
             .on_action(cx.listener(|this, a: &JumpToNeeds, window, cx| {
                 if !this.setup_intercept(crate::setup::Try::Jump, window, cx) {
                     this.jump_to_needs(a, window, cx)

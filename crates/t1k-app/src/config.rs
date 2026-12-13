@@ -101,6 +101,9 @@ group_colors = "auto"
 # How a Claude session's /color shows on its tab: "swatch" (a small bar before the title),
 # "corner" (a triangle on the icon), "tint" (the row), "line" (the group line beside it), "off".
 session_color = "swatch"
+# Only tabs with something going on (working, needs you, error, unread) and the one you're
+# on. ⌘⇧A or the button beside Find tab switches it; ⌘P still finds every tab.
+active_only = false
 
 [tabs]
 # Where ⌘T and + put a new tab in its group: "after" the current tab, "before" it, or at the
@@ -523,6 +526,7 @@ pub struct SidebarCfg {
     pub peek_ms: u64,
     pub group_colors: String,
     pub session_color: String,
+    pub active_only: bool,
 }
 
 impl Default for Config {
@@ -620,6 +624,7 @@ impl Default for SidebarCfg {
             peek_ms: 400,
             group_colors: "auto".into(),
             session_color: "swatch".into(),
+            active_only: false,
         }
     }
 }

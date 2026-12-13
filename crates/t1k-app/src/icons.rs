@@ -1,6 +1,6 @@
 //! Small stroked icons drawn with paths (no icon font or asset files needed).
 
-use gpui::{canvas, point, prelude::*, px, Bounds, Hsla, PathBuilder, Pixels, Window};
+use gpui::{canvas, div, point, prelude::*, px, Bounds, Hsla, PathBuilder, Pixels, Window};
 
 fn icon(paint: impl Fn(Bounds<Pixels>, &mut Window) + 'static) -> impl IntoElement {
     canvas(|_, _, _| {}, move |b, _, window, _| paint(b, window)).size(px(14.)).flex_none()
@@ -70,6 +70,24 @@ pub fn sliders_at(color: Hsla, size: f32) -> impl IntoElement {
             }
         }
     }, color)
+}
+
+/// Active only (canvas v3-bh): three rows, the middle one faded out. "Fewer rows".
+pub fn fewer_rows_at(color: Hsla, size: f32) -> impl IntoElement {
+    div()
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .child(div().absolute().top_0().left_0().child(icon_at(size, |pt, p| {
+            p.move_to(pt(2., 3.5));
+            p.line_to(pt(12., 3.5));
+            p.move_to(pt(2., 10.5));
+            p.line_to(pt(7.5, 10.5));
+        }, color)))
+        .child(div().absolute().top_0().left_0().child(icon_at(size, |pt, p| {
+            p.move_to(pt(2., 7.));
+            p.line_to(pt(12., 7.));
+        }, color.opacity(0.35))))
 }
 
 /// A small filled caret: pointing down (open) or right (folded), like a disclosure triangle.

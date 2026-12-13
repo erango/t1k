@@ -222,7 +222,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         .items_center()
         .gap(px(12.))
         .pb(px(12.));
-    for (key, tabs) in ws.grouped() {
+    for (key, tabs) in ws.sidebar_groups() {
         let color = ws.group_color(&key);
         let mut g = div().relative().w_full().flex().flex_col().items_center();
         // The group's icon, or a short bar in its color; the same line as the sidebar runs

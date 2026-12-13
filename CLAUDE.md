@@ -59,7 +59,7 @@ Debug environment variables (all read at launch):
 | `T1K_DEBUG_ICON_IMAGE=<path>`, `T1K_DEBUG_ICON_ZOOM=<1-4>`, `T1K_DEBUG_ICON_QUERY=<text>`, `T1K_DEBUG_ICON_TAB=1` | With the `icons*` overlays: open that image in the cropper (`icons-image`) at that zoom / type a search / pick the active tab's icon instead of its group's |
 | `T1K_DEBUG_DUMP=<file>` | Writes the sidebar model as text on changes |
 | `T1K_PROFILE=1` | Logs frame build/paint times |
-| `T1K_DEBUG_SIDEBAR=rail\|hidden\|peek\|drag:<x>` | Starts with the sidebar collapsed, peeking from the rail, or mid-drag with the pointer at x |
+| `T1K_DEBUG_SIDEBAR=rail\|hidden\|peek\|drag:<x>\|active` | Starts with the sidebar collapsed, peeking from the rail, mid-drag with the pointer at x, or filtered to active tabs (canvas v3-bh) |
 | `T1K_FRESH=1` | Ignores the saved tabs |
 | `T1K_DEBUG_OVERLAY=rename\|quit-running\|quit-list` | The rename field / the quit warning / its running list. For something to be running, add `[ -n "$T1K_TEST_RUN" ] && sleep 300` to `$HOME/.zshrc` of the test HOME and launch with `T1K_TEST_RUN=1 ZDOTDIR=$HOME` (login resets HOME, so ZDOTDIR is what reaches the shell) |
 | `T1K_DEBUG_USAGE=low\|high5\|high7\|limit\|stale\|multi` | Fakes plan usage limits for the meter (`multi`: Claude, Codex and Antigravity); `T1K_DEBUG_OVERLAY=usage` pins its popover |

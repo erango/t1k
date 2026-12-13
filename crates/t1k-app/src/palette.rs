@@ -68,6 +68,7 @@ pub fn commands(ws: &Workspace) -> Vec<Command> {
         act("Move Tab to New Window", "", MoveTabToNewWindow),
         act(if c.triggers_paused { "Resume Triggers" } else { "Pause All Triggers" }, "", ToggleTriggersPaused),
         act("Toggle Sidebar", "⌘\\", ToggleSidebar),
+        act(if c.sidebar.active_only { "Show All Tabs in Sidebar" } else { "Show Active Tabs Only" }, "⌘⇧A", ToggleActiveOnly),
         act("Toggle Outputs Panel", "⌘⇧O", ToggleOutputs),
         act(if c.terminal.secure_input { "Turn Off Secure Keyboard Entry" } else { "Turn On Secure Keyboard Entry" }, "", ToggleSecureInput),
         act("Toggle Dark / Light", "⌘⇧L", ToggleAppearance),

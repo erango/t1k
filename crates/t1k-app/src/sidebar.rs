@@ -30,7 +30,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let ui = ws.ui;
     // Before layout, so this frame draws the list (and its sticky header) where the glide is now.
     step_glide(ws);
-    let groups = ws.grouped();
+    let groups = ws.sidebar_groups();
+    let filtering = ws.config.sidebar.active_only;
     let dragging = ws.dragging_tab.is_some() && cx.has_active_drag();
 
     // Groups are separated by space alone (v3: no hairlines).
@@ -121,7 +122,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 );
             }
             // Recent: Claude sessions from closed tabs, folded into one quiet row.
-            let recent = ws.recent_for(&key);
+            let recent = if filtering { Vec::new() } else { ws.recent_for(&key) };
             if !recent.is_empty() {
                 let open = ws.recent_open.contains(&key);
                 let rk = key.clone();
@@ -153,6 +154,34 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             }
         }
         list = list.child(group);
+    }
+    // Active only: one quiet line for what it hides, with a way back.
+    if filtering {
+        let shown: usize = ws.sidebar_groups().iter().map(|(_, t)| t.len()).sum();
+        let hidden = ws.tabs.len().saturating_sub(shown);
+        if hidden > 0 {
+            list = list.child(
+                div()
+                    .h(px(30.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .pl(px(18.))
+                    .text_size(px(12. * k))
+                    .text_color(ui.text_disabled)
+                    .child(format!("{hidden} quiet {} hidden", if hidden == 1 { "tab" } else { "tabs" }))
+                    .child("·")
+                    .child(
+                        div()
+                            .id("show-all-tabs")
+                            .text_color(ui.text_tertiary)
+                            .underline()
+                            .hover(move |d| d.text_color(ui.text_secondary))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_active_only(cx)))
+                            .child("Show all"),
+                    ),
+            );
+        }
     }
 
     let field = |id: &'static str| {
@@ -270,6 +299,25 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .child(div().flex_1().child("Find tab"))
                         .child(div().text_size(px(11.)).font_family("JetBrains Mono").text_color(ui.text_disabled).child("⌘P")),
                 )
+                // Active only (canvas v3-bh): pressed, it takes the field's raised fill and border.
+                .child({
+                    let keys = crate::keymap::display_for(&crate::actions::ToggleActiveOnly, &ws.config.keys);
+                    let tip = if filtering { format!("Show all tabs  {keys}") } else { format!("Show active tabs only  {keys}") };
+                    div()
+                        .id("active-only")
+                        .size(px(30.))
+                        .flex_none()
+                        .rounded(px(7.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(filtering, |d| d.bg(ui.bg_raised).border_1().border_color(ui.border))
+                        .when(!filtering, |d| d.hover(move |d| d.bg(ui.sidebar_hover)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_active_only(cx)))
+                        .tooltip(crate::tooltip::text(ui, tip))
+                        .child(crate::icons::fewer_rows_at(if filtering { ui.text_primary } else { ui.text_tertiary }, 16.))
+                })
         )
         .children(attention(ws, cx))
         // Peeking from the rail, the edge isn't draggable (the rail's is).

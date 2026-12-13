@@ -429,6 +429,8 @@ fn entries(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
             seg(ui, "density", &c.interface.density, &[("compact", "Compact"), ("comfortable", "Comfortable"), ("spacious", "Spacious")], &["interface", "density"], cx)),
         e(Interface, "Sidebar", "Outline selected tab", "Draws the group's color around the selected tab and the terminal it opens", "interface.selected_outline", "funnel border highlight selection active",
             toggle(ui, "seloutline", c.interface.selected_outline, &["interface", "selected_outline"], cx).into_any_element()),
+        e(Interface, "Sidebar", "Show active tabs only", "Hides tabs with nothing going on: only working, needs you, error and unread stay, plus the one you're on. ⌘P still finds every tab.", "sidebar.active_only", "filter active hide quiet idle working fewer",
+            toggle(ui, "activeonly", c.sidebar.active_only, &["sidebar", "active_only"], cx).into_any_element()),
         e(Interface, "Sidebar", "Tab counts on groups", "Each group's name is followed by its number of tabs, like \"t1k (5)\"", "interface.group_counts", "number count tabs group header",
             toggle(ui, "groupcounts", c.interface.group_counts, &["interface", "group_counts"], cx).into_any_element()),
         e(Interface, "Outputs panel", "Items per section", "Newest first; the rest fold into \"+N more\". Open PRs always show.", "interface.outputs_section_limit", "outputs fold limit more clutter",
