@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.29</title>
+      <pubDate>Sun, 13 Dec 2026 23:26:00 +0200</pubDate>
+      <sparkle:version>0.1.29</sparkle:version>
+      <sparkle:shortVersionString>0.1.29</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.29</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>Fixed T1K crashing at launch when a tab had a lot of saved scrollback.</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.29/T1K-0.1.29.zip" type="application/octet-stream" sparkle:edSignature="hy1voKEtEhYZSqNf7gNeVunFww4Ba6zc4jGEZLTZrqxMy14WrCPb8DVmHQOtxCM2WQV3QUccz46IxTOGcZoICA==" length="13680987" />
+    </item>
+    <item>
       <title>T1K 0.1.28</title>
       <pubDate>Sun, 13 Dec 2026 18:50:16 +0200</pubDate>
       <sparkle:version>0.1.28</sparkle:version>
