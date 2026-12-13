@@ -320,4 +320,29 @@ mod tests {
         assert!(d.request(&Request::List).unwrap().tabs.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A tab's saved screen can run to megabytes (scrollback full of escape codes, JSON-escaped):
+    /// opening it must work, not cut the request off mid-write.
+    #[test]
+    fn opens_a_tab_with_a_large_saved_screen() {
+        let dir = std::env::temp_dir().join(format!("t1kd-big-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let dir = dir.clone();
+            std::thread::spawn(move || crate::daemon::run(&dir));
+        }
+        let d = Daemon { sock: crate::daemon::socket_path(&dir) };
+        let start = Instant::now();
+        while d.request(&Request::Hello).is_err() && start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let size = Size { cols: 40, rows: 10, cell_width: 8, cell_height: 16 };
+        let restore = "\x1b[38;5;244mline of old output\x1b[0m\r\n".repeat(120_000);
+        assert!(restore.len() > 3 << 20);
+        let spawn = Spawn { command: Some(vec!["/bin/cat".into()]), restore: Some(restore), ..Default::default() };
+        let (r, _fd, _s) = d.open("big", size, spawn).expect("open with a large saved screen");
+        assert!(r.new && r.pid > 0);
+        d.close("big");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

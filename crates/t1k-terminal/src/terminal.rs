@@ -217,36 +217,42 @@ impl Terminal {
         let tap = Arc::new(crate::notify_scan::LineTap::default());
         let bottom_gravity = opts.start_at_bottom;
 
-        if let Some(daemon) = opts.daemon {
+        if let Some(daemon) = opts.daemon.clone() {
             let spawn = crate::daemon::Spawn {
-                cwd: opts.working_directory,
-                env,
-                command: opts.command,
+                cwd: opts.working_directory.clone(),
+                env: env.clone(),
+                command: opts.command.clone(),
                 start_at_bottom: opts.start_at_bottom,
                 restore: restore.as_ref().map(|r| String::from_utf8_lossy(r).into_owned()),
                 kitty_keyboard: opts.kitty_keyboard,
             };
             let want = crate::daemon::Size { cols: size.cols as u16, rows: size.rows as u16, cell_width: size.cell_width as u16, cell_height: size.cell_height as u16 };
-            let (reply, master, stream) = daemon.open(&tab_id, want, spawn)?;
-            // A tab that was already running comes with its own size; the daemon's copy of it
-            // arrives first on the connection and needs a grid that size to land right.
-            let size = match reply.size.filter(|_| !reply.new) {
-                Some(s) => GridSize { cols: s.cols as usize, rows: s.rows as usize, cell_width: s.cell_width as f32, cell_height: s.cell_height as f32 },
-                None => size,
-            };
-            let mut term = Term::new(config, &TermSize::new(size.cols, size.rows), listener.clone());
-            if reply.new {
-                start(&mut term, opts.start_at_bottom, restore.as_deref());
+            // If the daemon can't take the tab (an older one with a smaller request limit, say),
+            // run its shell in the app rather than failing to open it.
+            match daemon.open(&tab_id, want, spawn) {
+                Err(e) => log::warn!("session daemon couldn't open a tab ({e}); its shell runs in the app"),
+                Ok((reply, master, stream)) => {
+                    // A tab that was already running comes with its own size; the daemon's copy of it
+                    // arrives first on the connection and needs a grid that size to land right.
+                    let size = match reply.size.filter(|_| !reply.new) {
+                        Some(s) => GridSize { cols: s.cols as usize, rows: s.rows as usize, cell_width: s.cell_width as f32, cell_height: s.cell_height as f32 },
+                        None => size,
+                    };
+                    let mut term = Term::new(config, &TermSize::new(size.cols, size.rows), listener.clone());
+                    if reply.new {
+                        start(&mut term, opts.start_at_bottom, restore.as_deref());
+                    }
+                    let term = Arc::new(FairMutex::new(term));
+                    let (pty, reader) = crate::remote::RemotePty::new(daemon, tab_id, stream)?;
+                    let keep = pty.keep.clone();
+                    let pty = crate::notify_scan::ScanPty::new(pty, Box::new(reader), sink, tap.clone())?;
+                    let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
+                    let notifier = Notifier(event_loop.channel());
+                    event_loop.spawn();
+                    let pty_fd = master.as_raw_fd();
+                    return Ok((Self { term, notifier, size, title: None, exited: false, resumed: !reply.new, pty_fd, _master: Some(master), keep: Some(keep), shell_pid: reply.pid, bottom_gravity, shift: Default::default(), notices, exits, tap }, rx));
+                }
             }
-            let term = Arc::new(FairMutex::new(term));
-            let (pty, reader) = crate::remote::RemotePty::new(daemon, tab_id, stream)?;
-            let keep = pty.keep.clone();
-            let pty = crate::notify_scan::ScanPty::new(pty, Box::new(reader), sink, tap.clone())?;
-            let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
-            let notifier = Notifier(event_loop.channel());
-            event_loop.spawn();
-            let pty_fd = master.as_raw_fd();
-            return Ok((Self { term, notifier, size, title: None, exited: false, resumed: !reply.new, pty_fd, _master: Some(master), keep: Some(keep), shell_pid: reply.pid, bottom_gravity, shift: Default::default(), notices, exits, tap }, rx));
         }
 
         let pty_opts = tty::Options {

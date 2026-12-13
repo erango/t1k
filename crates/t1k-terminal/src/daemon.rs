@@ -289,7 +289,8 @@ impl Daemon {
 
     fn handle(self: &Arc<Self>, conn: UnixStream, path: &Path) -> io::Result<()> {
         let mut line = String::new();
-        BufReader::new(conn.try_clone()?).take(1 << 20).read_line(&mut line)?;
+        // An Open carries the tab's saved screen and scrollback, JSON-escaped: tens of MB at most.
+        BufReader::new(conn.try_clone()?).take(256 << 20).read_line(&mut line)?;
         let req: Request = match serde_json::from_str(&line) {
             Ok(r) => r,
             Err(e) => return reply(&conn, &Reply::err(format!("bad request: {e}"))),
