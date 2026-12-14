@@ -175,6 +175,34 @@ pub fn close(color: Hsla) -> impl IntoElement {
     })
 }
 
+/// A counter-clockwise arrow, "bring back": closed tabs in ⌘P (canvas v3-bi).
+pub fn reopen(color: Hsla, size: f32) -> impl IntoElement {
+    icon_at(
+        size,
+        |pt, p| {
+            // Most of a circle around (7, 7.5), r 4.5, from the upper left round to the left.
+            let (cx, cy, r) = (7., 7.5, 4.5f32);
+            let start = 200f32;
+            for k in 0..=14 {
+                let a = (start + k as f32 * 20.).to_radians();
+                let q = pt(cx + r * a.cos(), cy - r * a.sin());
+                if k == 0 {
+                    p.move_to(q);
+                } else {
+                    p.line_to(q);
+                }
+            }
+            // The arrowhead at the start.
+            let a = start.to_radians();
+            let (x, y) = (cx + r * a.cos(), cy - r * a.sin());
+            p.move_to(pt(x - 0.3, y - 3.2));
+            p.line_to(pt(x, y));
+            p.line_to(pt(x + 3.1, y - 0.6));
+        },
+        color,
+    )
+}
+
 /// A left chevron, for going back.
 pub fn back(color: Hsla) -> impl IntoElement {
     icon(move |b, window| {

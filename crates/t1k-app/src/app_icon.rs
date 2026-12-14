@@ -196,6 +196,22 @@ pub fn badge(tab: &Tab, ui: UiColors, size: f32) -> Div {
     program_badge(debug.as_deref().or(program), ui, size)
 }
 
+/// A closed tab's badge (tab history): the icon chosen for it, else its program's.
+pub fn card_badge(icon: Option<&crate::custom_icon::Icon>, program: Option<&str>, ui: UiColors, size: f32) -> Div {
+    let radius = (size * 0.24).round();
+    let base = div().opacity(ui.icon_alpha).size(px(size)).flex_none().rounded(px(radius)).overflow_hidden().flex().items_center().justify_center();
+    match icon {
+        Some(crate::custom_icon::Icon::Emoji(e)) => return base.text_size(px((size * 0.8).round())).line_height(px(size)).child(e.clone()),
+        Some(i) => {
+            if let Some(c) = crate::custom_icon::content(i, size) {
+                return base.relative().child(c);
+            }
+        }
+        None => {}
+    }
+    program_badge(program, ui, size)
+}
+
 /// The badge for a program by name (None: a shell at its prompt), for rows that aren't tabs
 /// (setup's sample tabs).
 pub fn program_badge(program: Option<&str>, ui: UiColors, size: f32) -> Div {

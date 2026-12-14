@@ -77,6 +77,7 @@ Debug environment variables (all read at launch):
 | `T1K_DEBUG_OVERLAY=settings-triggers\|trigger-new` | Settings › Triggers / an empty trigger editor (canvas v3-az). To see one fire, give the test HOME a config.toml with a `[[triggers]]` table and a `.zshrc` that prints a matching line; launch with real shells (no `T1K_DEMO`) |
 | `T1K_DEBUG_PANEL_WIDTH=<pt>` | Opens the right-hand panel as if its edge had been dragged to that width (at least 380) |
 | `T1K_DEBUG_QUERY=<text>` | Types that into ⌘P / ⌘⇧P (with `T1K_DEBUG_OVERLAY=switcher\|palette`) |
+| `T1K_DEBUG_OVERLAY=switcher-closed` | ⌘P on its Closed chip (tab history, canvas v3-bi). History lives in `history/cards.jsonl` (one card per line) and `history/<id>.gz` under the support folder; write made-up cards there in a test HOME. `T1K_DEBUG_REOPEN=<card id>` reopens one at launch |
 | `T1K_DEBUG_BACKGROUND=1` | Opens the window without taking focus, so screenshots don't steal your typing; capture it by window id (`screencapture -l <id>`) |
 
 Run against an isolated HOME so your real session and config stay untouched, e.g.

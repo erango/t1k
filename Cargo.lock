@@ -6379,6 +6379,7 @@ dependencies = [
  "cocoa 0.26.0",
  "emojis",
  "env_logger",
+ "flate2",
  "gpui",
  "libc",
  "log",

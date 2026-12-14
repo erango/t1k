@@ -174,6 +174,10 @@ feed = ""
 # Send crash reports, errors and an anonymous count of launches (a random install id and
 # the version) to T1K's developers (Sentry). Never terminal contents; paths are shortened to ~ and email addresses removed. Applies at the next launch.
 crash_reports = true
+# Keep a search card for each tab you close, so ⌘P still finds it later: 2,000 tabs, up to
+# 180 days, with output kept for the newest 100 (within 30 days) so reopening one looks like
+# a restart. Stays on this Mac. Turning it off clears it.
+remember_closed_tabs = true
 
 [helper]
 # Optional: a cheap model, run through an agent CLI you already use, writes what the agents
@@ -346,11 +350,12 @@ impl HelperCfg {
 #[serde(default)]
 pub struct PrivacyCfg {
     pub crash_reports: bool,
+    pub remember_closed_tabs: bool,
 }
 
 impl Default for PrivacyCfg {
     fn default() -> Self {
-        Self { crash_reports: true }
+        Self { crash_reports: true, remember_closed_tabs: true }
     }
 }
 

@@ -103,6 +103,21 @@ impl Workspace {
             }
             cards.push((ids.len(), card));
         }
+        // The newest closed tabs too (canvas v3-bi), as "h:<id>": one line each, as for tabs.
+        let open: std::collections::HashSet<String> = self.tabs.iter().filter_map(|t| t.agent.as_ref().map(|a| a.session_id.clone())).collect();
+        let recent = crate::history::newest(|c| c.session.as_ref().is_none_or(|s| !open.contains(s)));
+        for c in crate::history::cards(&recent[..recent.len().min(60)]) {
+            ids.push(format!("h:{}", c.id));
+            let mut card = format!("{} · {} (closed)", c.title, c.project);
+            if let Some(b) = &c.branch {
+                card += &format!(" · {b}");
+            }
+            let d = c.detail();
+            if !d.is_empty() {
+                card += &format!(" · {}", d.chars().take(160).collect::<String>());
+            }
+            cards.push((ids.len(), card));
+        }
         self.helper.search = Some((query.to_string(), None));
         self.helper.queue.retain(|j| !matches!(j.kind, JobKind::Search { .. }));
         let prompt = helper::search_prompt(query, &cards);

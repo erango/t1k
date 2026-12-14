@@ -26,6 +26,8 @@ pub struct ClosedTab {
     pub scrollback: Vec<u8>,
     /// Tabs closed together (a whole group) share a batch and come back together. 0 = alone.
     pub batch: u64,
+    /// Its card in tab history, dropped again if Undo brings it back.
+    pub history: Option<String>,
 }
 
 impl Workspace {
@@ -149,6 +151,7 @@ impl Workspace {
             session: t.agent.as_ref().map(|a| a.session_id.clone()).filter(|s| !s.is_empty()).or_else(|| t.last_session.clone()),
             scrollback: t.view.read(cx).terminal.snapshot(5_000),
             batch,
+            history: None,
         };
         if self.confirm_close.as_deref() == Some(t.id.as_str()) {
             self.confirm_close = None;
@@ -158,6 +161,9 @@ impl Workspace {
             self.closed.remove(0);
         }
         self.close_tab_at(ix, window, cx);
+        if let Some(c) = self.closed.last_mut() {
+            c.history = self.last_archived.take();
+        }
         self.close_toast = Some((toast.unwrap_or(closed.title), Instant::now()));
         self.toast_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TOAST).await;
@@ -189,6 +195,9 @@ impl Workspace {
     }
 
     fn reopen_one(&mut self, c: ClosedTab, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(h) = &c.history {
+            crate::history::forget(h);
+        }
         let cwd = c.cwd.filter(|p| p.is_dir());
         // Its output comes back; the shell starts fresh (its history file still has what
         // you typed, so ↑ finds it), with nothing typed in.
@@ -318,3 +327,83 @@ pub fn toast(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> 
             .into_any_element(),
     )
 }
+
+impl Workspace {
+    /// Keep a closed tab's search card and output in tab history (canvas v3-bi). Called just
+    /// before the tab goes; blank shells and demo tabs aren't kept.
+    pub(crate) fn archive_tab(&mut self, ix: usize, cx: &gpui::App) {
+        self.last_archived = None;
+        if !self.config.privacy.remember_closed_tabs || crate::demo::on() {
+            return;
+        }
+        let Some(t) = self.tabs.get(ix) else { return };
+        let term = &t.view.read(cx).terminal;
+        let output = term.snapshot(crate::history::OUTPUT_LINES);
+        let text = crate::history::plain(&output);
+        let a = t.agent.as_ref();
+        let session = a.map(|a| a.session_id.clone()).filter(|s| !s.is_empty()).or_else(|| t.last_session.clone());
+        let card = crate::history::Card {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            closed_at: crate::history::now(),
+            title: t.title(),
+            manual_title: t.manual_title.clone(),
+            group: t.group.clone(),
+            project: self.group_label(&t.group),
+            pinned_group: t.pinned_group.clone(),
+            cwd: term.cwd().or_else(|| t.cwd.clone()),
+            icon: t.icon.clone(),
+            program: a.map(|a| a.kind.program().to_string()).or_else(|| t.program.clone()),
+            agent: a.map(|a| a.kind.id().to_string()).or_else(|| session.as_ref().map(|_| "claude".to_string())),
+            session,
+            branch: t.branch(),
+            prs: a.map(|a| a.prs.clone()).unwrap_or_default(),
+            first_prompt: a.and_then(|a| a.first_prompt.clone()),
+            recap: a.and_then(|a| a.recap.clone()),
+            goal: a.and_then(|a| a.goal.clone()),
+            last: match a {
+                Some(a) => a.now.clone().or_else(|| a.last_prompt.clone()),
+                None => Some(crate::history::tail_lines(&text, 6)),
+            },
+            output: false,
+        };
+        if crate::history::blank(&card, &text) {
+            return;
+        }
+        self.last_archived = Some(card.id.clone());
+        crate::history::add(card, &output);
+    }
+
+    /// ⌘P on a closed tab: bring it back as a restart would. Its folder, group, name and
+    /// icon; its saved output under a line saying when it closed; its agent session resumed
+    /// (Claude with its transcript at once, others typed in for one Enter).
+    pub fn reopen_history(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((card, output)) = crate::history::take(id) else { return };
+        let mut bytes = output.clone().unwrap_or_default();
+        bytes.extend(crate::history::banner(&card, output.is_some()));
+        self.restore_next = Some(bytes);
+        let cwd = card.cwd.clone().filter(|p| p.is_dir());
+        self.open_tab(cwd, card.manual_title.clone(), window, cx);
+        let ix = self.tabs.len() - 1;
+        self.tabs[ix].icon = card.icon.clone();
+        if let Some(g) = card.pinned_group.clone() {
+            self.move_tab(ix, Some(g), cx);
+        }
+        if let (Some(cmd), Some(sid)) = (card.resume_command(), card.session.clone()) {
+            let claude = card.agent.as_deref().unwrap_or("claude") == "claude";
+            let transcript = claude.then(|| crate::session::find_transcript(&sid)).flatten();
+            let tab = &mut self.tabs[ix];
+            if claude {
+                tab.last_session = Some(sid.clone());
+            }
+            if transcript.is_some() {
+                tab.view.read(cx).terminal.write(format!("{cmd}\r").into_bytes());
+            } else {
+                tab.draft = Some((cmd, Instant::now(), None));
+            }
+            self.recent.retain(|r| r.session_id != sid);
+        }
+        self.save();
+        cx.notify();
+    }
+}
+

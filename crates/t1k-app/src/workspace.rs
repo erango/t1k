@@ -398,6 +398,10 @@ pub struct Workspace {
     pub quit_ticker: Option<gpui::Task<()>>,
     /// Closed tabs, newest last, for Undo and ⌘⇧T.
     pub closed: Vec<crate::close::ClosedTab>,
+    /// The tab-history card the last close made, for its Undo entry.
+    pub last_archived: Option<String>,
+    /// Settings' "Clear…" was pressed once; the next press clears tab history.
+    pub confirm_clear_history: bool,
     pub close_toast: Option<(String, Instant)>,
     pub toast_task: Option<gpui::Task<()>>,
     /// A tab whose × asked "Stop <program>?" in its row.
@@ -634,6 +638,8 @@ impl Workspace {
             stopping: HashMap::new(),
             quit_ticker: None,
             closed: Vec::new(),
+            last_archived: None,
+            confirm_clear_history: false,
             close_toast: None,
             toast_task: None,
             broadcast: None,
@@ -1132,6 +1138,10 @@ impl Workspace {
             this.panel.open = true;
             this.panel.tab = crate::context_ui::PanelTab::Context;
         }
+        // T1K_DEBUG_REOPEN=<card id>: reopen that closed tab at launch, as ↵ in ⌘P would.
+        if let Ok(id) = std::env::var("T1K_DEBUG_REOPEN") {
+            this.reopen_history(&id, window, cx);
+        }
         // Debug aid for screenshots without a keyboard: T1K_DEBUG_OVERLAY=palette|switcher|
         // overview|settings|menu|groupmenu|termmenu|card opens that surface at launch.
         if let Ok(which) = std::env::var("T1K_DEBUG_OVERLAY") {
@@ -1145,6 +1155,10 @@ impl Workspace {
                 "usage" => Some(Overlay::Usage { at: gpui::point(px(60.), px(40.)) }),
                 "context" => Some(Overlay::Context { at: gpui::point(px(760.), px(40.)) }),
                 "switcher" => Some(Overlay::Switcher { query: std::env::var("T1K_DEBUG_QUERY").unwrap_or_default(), selected: 0 }),
+                "switcher-closed" => {
+                    this.switcher_filter = crate::overlay::SwitcherFilter::Closed;
+                    Some(Overlay::Switcher { query: std::env::var("T1K_DEBUG_QUERY").unwrap_or_default(), selected: 0 })
+                }
                 "overview" => Some(Overlay::Overview { selected: 0 }),
                 "settings" => Some(Overlay::Settings { section: crate::settings::Section::Appearance }),
                 "settings-interface" => Some(Overlay::Settings { section: crate::settings::Section::Interface }),
@@ -1541,6 +1555,7 @@ impl Workspace {
         let landing = self.land_after_close.take().filter(|(c, _)| *c == self.tabs[ix].id).and_then(|(_, t)| self.tabs.iter().position(|x| x.id == t));
         let next = if ix == self.active { landing.or_else(|| self.after_close_target(ix)) } else { Some(self.active) };
         self.remember_session(ix);
+        self.archive_tab(ix, cx);
         let id = self.tabs[ix].id.clone();
         self.restore_handled(&id);
         self.tabs.remove(ix);
@@ -3234,6 +3249,10 @@ impl Workspace {
         crate::sound::set_theme(&self.config.notify.sound);
         crate::secure_input::apply(self.config.terminal.secure_input, window.is_window_active());
         crate::quick::configure(&self.config.quick, cx);
+        // Turning tab history off forgets it (canvas v3-bi).
+        if !self.config.privacy.remember_closed_tabs && !crate::demo::on() {
+            crate::history::clear();
+        }
         self.apply_theme(window, cx);
         self.restyle_terminals(cx);
         crate::keymap::install(cx, &self.config.keys);

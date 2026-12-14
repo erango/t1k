@@ -1654,7 +1654,7 @@ pub fn spinner_sized(color: gpui::Hsla, started: Instant, r: f32) -> gpui::Canva
 }
 
 /// "5m", "3h", "2d" since a unix time.
-fn ago(unix: u64) -> String {
+pub(crate) fn ago(unix: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(unix);
     let s = now.saturating_sub(unix);
     match s {

@@ -563,6 +563,25 @@ fn entries(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
                 .into_any_element()),
         e(Advanced, "Privacy", "Send crash reports", if crate::telemetry::available() { "Crashes, errors and an anonymous launch count, never terminal contents; applies at next launch" } else { "This build has no crash reporting" }, "privacy.crash_reports", "sentry telemetry crash error report privacy",
             toggle(ui, "crash", c.privacy.crash_reports, &["privacy", "crash_reports"], cx).into_any_element()),
+        e(Advanced, "Privacy", "Remember closed tabs", "⌘P finds tabs you closed, by name or what they were about; reopening one resumes it. Stays on this Mac; off clears it", "privacy.remember_closed_tabs", "history closed tabs archive search reopen resume privacy",
+            toggle(ui, "remember-closed", c.privacy.remember_closed_tabs, &["privacy", "remember_closed_tabs"], cx).into_any_element()),
+        e(Advanced, "Privacy", "Closed tab history", "Up to 2,000 tabs and 180 days; output for the newest 100 within 30 days", "history", "history closed tabs archive clear forget delete privacy",
+            {
+                let n = crate::history::len();
+                let label = if ws.confirm_clear_history { format!("Clear {n}?") } else { "Clear…".to_string() };
+                div().flex().items_center().gap(px(10.))
+                    .child(div().text_size(px(12.)).text_color(ui.text_tertiary).child(format!("{n} tab{}", if n == 1 { "" } else { "s" })))
+                    .when(n > 0, |d| d.child(pill(ui, "clear-history".into(), label, false).on_click(cx.listener(|this, _, _, cx| {
+                        if this.confirm_clear_history {
+                            crate::history::clear();
+                            this.confirm_clear_history = false;
+                        } else {
+                            this.confirm_clear_history = true;
+                        }
+                        cx.notify();
+                    }))))
+                    .into_any_element()
+            }),
         e(Advanced, "Other terminals", "Import tabs from other terminals", "Reads open tabs in iTerm2, Terminal, Ghostty, Warp, WezTerm, kitty, Alacritty and tmux", "import", "import migrate iterm warp ghostty tabs move",
             div().flex().items_center().gap(px(10.))
                 .children(ws.import_last.map(|(n, at)| div().text_size(px(12.)).text_color(ui.text_tertiary).child(format!("Last: {n} tabs, {}", crate::usage::clock(at)))))

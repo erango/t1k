@@ -274,6 +274,7 @@ impl SampleTab {
             SwitcherFilter::Working => self.state == SampleState::Working,
             SwitcherFilter::Unread => self.state == SampleState::Unread,
             SwitcherFilter::Project => self.group == SAMPLES[CURRENT].group,
+            SwitcherFilter::Closed => false,
         }
     }
 }

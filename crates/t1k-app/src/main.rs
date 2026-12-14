@@ -1,6 +1,7 @@
 //! T1K: agent-first terminal.
 
 mod actions;
+mod history;
 mod demo;
 mod spin;
 mod import;

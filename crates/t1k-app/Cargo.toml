@@ -33,6 +33,7 @@ sentry = { version = "0.49", default-features = false, features = ["backtrace", 
 emojis = "0.9.1"
 sha2 = "0.10"
 regex = "1"
+flate2 = "1"
 
 [lints.rust]
 # objc 0.2 macros test cfg(feature = "cargo-clippy").
