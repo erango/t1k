@@ -2691,7 +2691,7 @@ impl Workspace {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         self.recent.insert(
             0,
-            session::Recent { group: t.group.clone(), cwd, session_id: sid, title: t.title(), ended_at: now, manual_title: t.manual_title.clone() },
+            session::Recent { group: t.group.clone(), cwd, session_id: sid, title: t.title(), ended_at: now, manual_title: t.manual_title.clone(), named: true },
         );
         session::prune_recent(&mut self.recent, now);
     }
@@ -2714,6 +2714,18 @@ impl Workspace {
         self.open_tab(cwd, r.manual_title.clone(), window, cx);
         let ix = self.tabs.len() - 1;
         self.attach_session(ix, &r.session_id);
+        if !r.named {
+            // Closed before renames were kept: a saved name that isn't Claude's own title
+            // (or a default) was most likely the tab's rename.
+            let t = &mut self.tabs[ix];
+            let auto = t.agent.as_ref().and_then(|a| a.title());
+            let default = ["claude", "claude code", "shell"].contains(&r.title.trim().to_lowercase().as_str())
+                || r.title == groups::label(&r.cwd)
+                || r.title.trim().is_empty();
+            if auto.as_deref() != Some(r.title.as_str()) && !default {
+                t.manual_title = Some(r.title.clone());
+            }
+        }
         // The shell reads this once it's up; typeahead is kept until then.
         self.tabs[ix].view.read(cx).terminal.write(format!("claude --resume {}\r", r.session_id).into_bytes());
         self.recent.retain(|x| x.session_id != r.session_id);

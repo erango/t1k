@@ -62,6 +62,9 @@ pub struct Recent {
     /// The tab's rename, so it comes back with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual_title: Option<String>,
+    /// Saved since renames were kept here; older entries only have `title`.
+    #[serde(default)]
+    pub named: bool,
 }
 
 /// Newest 6 per group, nothing older than 14 days, one entry per session.
@@ -273,7 +276,7 @@ mod recent_tests {
     use super::*;
 
     fn r(g: &str, id: &str, at: u64) -> Recent {
-        Recent { group: g.into(), cwd: g.into(), session_id: id.into(), title: id.into(), ended_at: at, manual_title: None }
+        Recent { group: g.into(), cwd: g.into(), session_id: id.into(), title: id.into(), ended_at: at, manual_title: None, named: true }
     }
 
     #[test]
