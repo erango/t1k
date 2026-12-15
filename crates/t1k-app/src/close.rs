@@ -209,7 +209,7 @@ impl Workspace {
             self.move_tab(ix, Some(g), cx);
         }
         if let Some(sid) = c.session {
-            self.tabs[ix].last_session = Some(sid.clone());
+            self.attach_session(ix, &sid);
             self.tabs[ix].view.read(cx).terminal.write(format!("claude --resume {sid}\r").into_bytes());
             self.recent.retain(|r| r.session_id != sid);
         }
@@ -391,10 +391,10 @@ impl Workspace {
         if let (Some(cmd), Some(sid)) = (card.resume_command(), card.session.clone()) {
             let claude = card.agent.as_deref().unwrap_or("claude") == "claude";
             let transcript = claude.then(|| crate::session::find_transcript(&sid)).flatten();
-            let tab = &mut self.tabs[ix];
             if claude {
-                tab.last_session = Some(sid.clone());
+                self.attach_session(ix, &sid);
             }
+            let tab = &mut self.tabs[ix];
             if transcript.is_some() {
                 tab.view.read(cx).terminal.write(format!("{cmd}\r").into_bytes());
             } else {

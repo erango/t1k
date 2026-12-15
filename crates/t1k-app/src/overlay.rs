@@ -226,7 +226,8 @@ impl Workspace {
         if query.trim().is_empty() && f != SwitcherFilter::Closed {
             return Vec::new();
         }
-        let open: HashSet<String> = self.tabs.iter().filter_map(|t| t.agent.as_ref().map(|a| a.session_id.clone()).or_else(|| t.last_session.clone())).collect();
+        // Both: a resumed session may come back under a new id.
+        let open: HashSet<String> = self.tabs.iter().flat_map(|t| t.agent.as_ref().map(|a| a.session_id.clone()).into_iter().chain(t.last_session.clone())).collect();
         let group = (f == SwitcherFilter::Project).then(|| self.tabs.get(self.active).map(|t| t.group.clone())).flatten();
         let keep = |c: &crate::history::Card| c.session.as_ref().is_none_or(|s| !open.contains(s)) && group.as_ref().is_none_or(|g| &c.group == g);
         if query.trim().is_empty() {

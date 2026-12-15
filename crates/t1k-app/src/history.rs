@@ -386,6 +386,11 @@ pub fn cards(ix: &[usize]) -> Vec<Card> {
     with(|s| ix.iter().filter_map(|&i| s.cards.get(i).cloned()).collect()).unwrap_or_default()
 }
 
+/// The card a session's tab left when it closed, if history still has it.
+pub fn for_session(session: &str) -> Option<String> {
+    with(|s| s.cards.iter().find(|c| c.session.as_deref() == Some(session)).map(|c| c.id.clone())).flatten()
+}
+
 /// Indices of cards passing `keep`, newest first.
 pub fn newest(keep: impl Fn(&Card) -> bool) -> Vec<usize> {
     with(|s| (0..s.cards.len()).filter(|&i| keep(&s.cards[i])).collect()).unwrap_or_default()

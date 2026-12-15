@@ -2691,7 +2691,7 @@ impl Workspace {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         self.recent.insert(
             0,
-            session::Recent { group: t.group.clone(), cwd, session_id: sid, title: t.title(), ended_at: now },
+            session::Recent { group: t.group.clone(), cwd, session_id: sid, title: t.title(), ended_at: now, manual_title: t.manual_title.clone() },
         );
         session::prune_recent(&mut self.recent, now);
     }
@@ -2705,14 +2705,33 @@ impl Workspace {
     /// Open a Recent session in a new tab: `claude --resume` in its folder.
     pub fn reopen_recent(&mut self, session_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(r) = self.recent.iter().find(|r| r.session_id == session_id).cloned() else { return };
+        // Closed with history on: the same reopen as from ⌘P (name, icon, group, output).
+        if let Some(card) = crate::history::for_session(session_id) {
+            self.recent.retain(|x| x.session_id != r.session_id);
+            return self.reopen_history(&card, window, cx);
+        }
         let cwd = r.cwd.is_dir().then(|| r.cwd.clone());
-        self.open_tab(cwd, None, window, cx);
+        self.open_tab(cwd, r.manual_title.clone(), window, cx);
         let ix = self.tabs.len() - 1;
-        self.tabs[ix].last_session = Some(r.session_id.clone());
+        self.attach_session(ix, &r.session_id);
         // The shell reads this once it's up; typeahead is kept until then.
         self.tabs[ix].view.read(cx).terminal.write(format!("claude --resume {}\r", r.session_id).into_bytes());
         self.recent.retain(|x| x.session_id != r.session_id);
         self.save();
+    }
+
+    /// A reopened tab holds its Claude session again, with its transcript read as after a
+    /// restart, so its title, recap and prompts are there (and findable) before Claude speaks.
+    pub(crate) fn attach_session(&mut self, ix: usize, sid: &str) {
+        let Some(tab) = self.tabs.get_mut(ix) else { return };
+        tab.last_session = Some(sid.to_string());
+        if tab.agent.is_none() {
+            if let Some(path) = session::find_transcript(sid) {
+                let mut a = AgentState::restored(sid.to_string(), path);
+                a.poll_transcript();
+                tab.agent = Some(a);
+            }
+        }
     }
 
     pub fn resume_session(&mut self, tab: usize, session_id: &str, cx: &mut Context<Self>) {
