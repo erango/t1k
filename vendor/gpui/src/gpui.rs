@@ -38,6 +38,7 @@ mod styled;
 mod subscription;
 mod svg_renderer;
 mod tab_stop;
+mod notify_trace;
 mod taffy;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;

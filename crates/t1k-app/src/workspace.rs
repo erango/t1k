@@ -1289,9 +1289,15 @@ impl Workspace {
                     {
                         tab.unread = true;
                     }
-                    tab.title_state = state;
-                    tab.osc_title = (!clean.is_empty()).then(|| clean.to_string());
-                    cx.notify();
+                    let osc = (!clean.is_empty()).then(|| clean.to_string());
+                    // Agents animate a spinner glyph in the title many times a second; only a
+                    // new title or state changes what T1K shows, so only that repaints. (Each
+                    // repaint lays out the whole window: this was most of T1K's idle CPU.)
+                    if tab.title_state != state || tab.osc_title != osc {
+                        tab.title_state = state;
+                        tab.osc_title = osc;
+                        cx.notify();
+                    }
                 }
                 TerminalEvent::Exited => this.close_tab_at(ix, window, cx),
                 TerminalEvent::Typed(t) => this.broadcast_typed(view, t, cx),
