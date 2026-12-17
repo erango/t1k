@@ -3,6 +3,7 @@
 mod actions;
 mod history;
 mod demo;
+mod watchdog;
 mod spin;
 mod import;
 mod import_ui;
@@ -190,6 +191,8 @@ fn main() {
         // Quick terminal: its shortcut works in every app. A Carbon hot key only sets a flag,
         // so a light loop turns presses into toggles.
         quick::configure(&config::load().quick, cx);
+        // Freezes and long busy spells leave a report in ~/Library/Logs/T1K.
+        watchdog::start(cx);
         cx.spawn(async move |cx| loop {
             cx.background_executor().timer(std::time::Duration::from_millis(40)).await;
             if platform::take_hotkey() && cx.update(quick::toggle).is_err() {

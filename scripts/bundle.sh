@@ -1,10 +1,27 @@
 #!/bin/sh
-# Build T1K.app in target/release. Usage: scripts/bundle.sh [--install]
-#   --install  copy to /Applications and link the CLI to /usr/local/bin/t1k (or ~/.local/bin).
+# Build T1K.app in target/release. Usage: scripts/bundle.sh [--install | --install-only]
+#   --install       copy to /Applications and link the CLI to /usr/local/bin/t1k (or ~/.local/bin).
+#   --install-only  install the T1K.app already built (after release.sh: the notarized build
+#                   whose dSYM went to Sentry, so stall and crash reports symbolicate).
 set -eu
 cd "$(dirname "$0")/.."
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 APP=target/release/T1K.app
+
+install_app() {
+  rm -rf /Applications/T1K.app
+  cp -R "$APP" /Applications/T1K.app
+  BIN=/Applications/T1K.app/Contents/MacOS/t1k
+  if [ -w /usr/local/bin ]; then LINK=/usr/local/bin/t1k; else mkdir -p "$HOME/.local/bin"; LINK="$HOME/.local/bin/t1k"; fi
+  ln -sf "$BIN" "$LINK"
+  echo "Installed /Applications/T1K.app; CLI linked at $LINK"
+}
+
+if [ "${1:-}" = "--install-only" ]; then
+  [ -d "$APP" ] || { echo "No $APP yet: build it first" >&2; exit 1; }
+  install_app
+  exit 0
+fi
 
 # Build-time secrets (not committed): T1K_SENTRY_DSN turns on crash reporting in this build.
 [ -f .env.local ] && . ./.env.local
@@ -100,10 +117,5 @@ fi
 echo "Built $APP"
 
 if [ "${1:-}" = "--install" ]; then
-  rm -rf /Applications/T1K.app
-  cp -R "$APP" /Applications/T1K.app
-  BIN=/Applications/T1K.app/Contents/MacOS/t1k
-  if [ -w /usr/local/bin ]; then LINK=/usr/local/bin/t1k; else mkdir -p "$HOME/.local/bin"; LINK="$HOME/.local/bin/t1k"; fi
-  ln -sf "$BIN" "$LINK"
-  echo "Installed /Applications/T1K.app; CLI linked at $LINK"
+  install_app
 fi
