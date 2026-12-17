@@ -253,9 +253,14 @@ impl EventedPty for RemotePty {
         if (&self.ended.0).read(&mut b).is_err() {
             return None;
         }
-        // The connection ended: the shell exited (or the daemon is gone).
-        let status = self.daemon.request(&Request::Status { tab: self.tab.clone() }).ok().and_then(|r| r.exit);
-        Some(ChildEvent::Exited(status.map(std::process::ExitStatus::from_raw)))
+        // The connection ended: the shell exited, the daemon is gone, or another app attached
+        // to this shell (the daemon hands it to the newest). In that last case the shell still
+        // runs: never report it as ended, or its tab would close.
+        let status = self.daemon.request(&Request::Status { tab: self.tab.clone() }).ok();
+        if status.as_ref().is_some_and(|r| r.alive) {
+            return None;
+        }
+        Some(ChildEvent::Exited(status.and_then(|r| r.exit).map(std::process::ExitStatus::from_raw)))
     }
 }
 

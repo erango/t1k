@@ -74,9 +74,51 @@ use gpui::{App, Application};
 use actions::*;
 use workspace::Workspace;
 
+/// Hold `app.lock` in the support folder for as long as this process runs (the system drops
+/// it when the process ends, however it ends). False when another T1K holds it.
+fn single_instance() -> bool {
+    use std::os::fd::AsRawFd;
+    let Some(dir) = session::support_dir() else { return true };
+    let _ = std::fs::create_dir_all(&dir);
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("app.lock")) else { return true };
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return std::io::Error::last_os_error().raw_os_error() != Some(libc::EWOULDBLOCK);
+    }
+    // Who holds it, so a second launch can bring this one forward.
+    let _ = f.set_len(0);
+    let _ = std::io::Write::write_all(&mut &f, std::process::id().to_string().as_bytes());
+    std::mem::forget(f);
+    true
+}
+
+/// Bring forward the T1K that holds `app.lock` (that process only, never another copy).
+fn activate_running() {
+    use objc::{class, msg_send, sel, sel_impl};
+    let Some(pid) = session::support_dir().and_then(|d| std::fs::read_to_string(d.join("app.lock")).ok()).and_then(|s| s.trim().parse::<i32>().ok()) else { return };
+    unsafe {
+        let app: cocoa::base::id = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+        if app != cocoa::base::nil {
+            // NSApplicationActivateAllWindows
+            let _: bool = msg_send![app, activateWithOptions: 1u64];
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if cli::run(&args) {
+        return;
+    }
+    if args.iter().skip(1).any(|a| matches!(a.as_str(), "--version" | "-v" | "-V" | "version")) {
+        println!("T1K {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    // One T1K per profile. A second one would attach to the same shells in the session daemon,
+    // which hands each shell to the newest app; the first then saw every shell end and closed
+    // all its tabs. Bring the running one forward instead.
+    if !demo::on() && !single_instance() {
+        eprintln!("T1K is already running.");
+        activate_running();
         return;
     }
     // Crash reports: only builds with a DSN, and only while privacy.crash_reports is on.
