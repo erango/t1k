@@ -111,8 +111,8 @@ h1{font:600 50px/56px var(--sans);letter-spacing:-.02em;color:var(--t1)}
 .hero .frame img{left:0;top:0;width:100%}
 .outputs .frame{aspect-ratio:314/560}
 .outputs .frame img{width:382.17%;left:-282.17%;top:0}
-.switcher .frame{aspect-ratio:596/475}
-.switcher .frame img{width:201.34%;left:-50.67%;top:-16.42%}
+.switcher .frame{aspect-ratio:1440/965}
+.switcher .frame img{width:100%;left:0;top:0}
 .themes .frame{aspect-ratio:990/660;width:80%}
 .themes .frame img{width:121.21%;left:-10.61%;top:-5.3%}
 /* Dark and light, overlapping: one theme per slot, each window in its own theme. */
@@ -267,6 +267,42 @@ h1{font:600 50px/56px var(--sans);letter-spacing:-.02em;color:var(--t1)}
 .corner img{display:block;width:22px;height:22px}
 .corner i{position:absolute;left:0;top:0;width:9px;height:9px;background:linear-gradient(135deg,#6CA6F5 0 50%,transparent 50%)}
 
+/* Wide sections: a full window under the heading. */
+.wide{padding:56px 0;display:flex;flex-direction:column;gap:24px}
+.wide-h{display:flex;gap:56px;align-items:flex-end}
+.wide-h h2{font:600 30px/36px var(--sans);letter-spacing:-.01em;color:var(--t1);width:420px;flex:none}
+.wide-h p{font:16px/25px var(--sans);color:var(--t2);flex:1}
+.wide .frame img{position:static;width:100%}
+.lanes{display:flex;gap:10px;flex-wrap:wrap}
+.lane{font:600 11px/1 var(--sans);letter-spacing:.04em;color:var(--t3);padding:7px 10px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line)}
+.lane.amber{color:var(--amber);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--amber) 45%,transparent)}
+/* Quick terminal: the panel over somebody else's app. */
+.desk{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:16/10;background:radial-gradient(120% 90% at 20% 100%,#3A4A66 0%,#1D2433 45%,#121419 100%);box-shadow:0 0 0 1px var(--line),var(--shadow)}
+.desk .app{position:absolute;left:9%;right:9%;bottom:-6%;border-radius:10px;background:#F3F4F6;box-shadow:0 20px 50px rgba(0,0,0,.35);top:52%;display:flex;flex-direction:column;gap:8px;padding:28px 24px}
+.desk .app i{display:block;height:8px;border-radius:4px;background:#DADDE2}
+.desk .app i:nth-child(1){width:38%;height:12px;background:#C9CDD3}
+.desk .app i:nth-child(3){width:82%}.desk .app i:nth-child(4){width:64%}
+.desk .panel-q{position:absolute;left:5%;width:170%;top:0;border-radius:0 0 12px 12px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08)}
+.desk .panel-q img{display:block;width:100%;height:auto}
+.desk .hk{position:absolute;right:16px;bottom:14px;display:flex;gap:6px}
+.desk .hk .key{background:rgba(255,255,255,.9);color:#17191C;box-shadow:none}
+.f-vis .desk{width:100%;max-width:620px}
+.f-vis .crop{width:100%;max-width:560px;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--line),var(--shadow)}
+.f-vis .crop img{display:block;width:100%;height:auto}
+/* Also: smaller things worth knowing about. */
+.also{padding:56px 0;display:flex;flex-direction:column;gap:24px}
+.also h2{font:600 30px/36px var(--sans);letter-spacing:-.01em;color:var(--t1)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.tile{display:flex;flex-direction:column;gap:8px;padding:18px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
+.tile.span2{grid-column:span 2}
+.tile.tall{grid-row:span 2}
+.tile.tall .pic{max-height:300px}
+.tile h3{margin:0;font:600 16px/22px var(--sans);color:var(--t1)}
+.tile p{font:14px/21px var(--sans);color:var(--t2)}
+.tile .pic{border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px var(--line);margin-bottom:6px;background:var(--term)}
+.tile .pic img{display:block;width:100%;height:auto}
+.tile .k{font:12px var(--mono);color:var(--t3)}
+
 /* Built for */
 .works{padding:40px 0;display:flex;flex-direction:column;gap:16px}
 .works .lab{font-size:14px;color:var(--t3)}
@@ -312,6 +348,9 @@ footer .alt img{display:block;width:148px;height:48px}
   .hero-text{width:auto;max-width:640px}
   .hero .shot,.hero .win{width:100%}
   .f-text{width:auto;flex:1 1 340px}
+  .wide-h h2{width:320px}
+  .tiles{grid-template-columns:repeat(2,1fr)}
+  .tile.span2{grid-column:span 2}
   .f-vis{flex:1 1 420px}
   .feature{gap:40px}
 }
@@ -328,7 +367,15 @@ footer .alt img{display:block;width:148px;height:48px}
   .hero .frame img{width:220%}
   .feature,.feature.flip{flex-direction:column;align-items:stretch;gap:20px;padding:32px 0}
   .f-text,.f-vis{flex:none}
-  .f-text h2,.place h2{font-size:24px;line-height:30px}
+  .f-text h2,.place h2,.wide-h h2,.also h2{font-size:24px;line-height:30px}
+  .wide,.also{padding:32px 0;gap:16px}
+  .wide-h{flex-direction:column;align-items:flex-start;gap:10px}
+  .wide-h h2{width:auto}
+  .wide .frame{overflow-x:auto}
+  .wide .frame img{width:200%;max-width:none}
+  .tiles{grid-template-columns:1fr}
+  .tile.span2{grid-column:auto}
+  .tile.tall{grid-row:auto}
   .place{padding:32px 0}
   .cards{flex-direction:column}
   .card{min-width:0}
@@ -476,8 +523,30 @@ footer .alt img{display:block;width:148px;height:48px}
       </div>
       <div class="card">
         <div class="card-vis ov" aria-hidden="true"><span class="ov-c amber"><b><i></i>Upgrade EKS</b><em>Approve terraform apply?</em></span><span class="ov-c work"><b><i></i>Webhook retries</b><em>Running cargo test</em></span><span class="ov-c"><b><i></i>Idempotency keys</b><em>Done · PR #1287</em></span><span class="ov-c work"><b><i></i>Migrate charts</b><em>Editing chart.tsx</em></span><span class="ov-c red"><b><i></i>GPU atlas</b><em>API error 529</em></span><span class="ov-c"><b><i></i>Cost report</b><em>Drafted a CSV</em></span></div>
-        <h3>⌘O shows them all</h3>
-        <p>One screen with every session: what it’s doing, its goal and its last recap.</p>
+        <h3>⌘O sorts them all</h3>
+        <p>One screen with every session, in lanes by what you need to do with it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec wide" aria-labelledby="ov-h">
+    <div class="wide-h">
+      <h2 id="ov-h">See every session at once</h2>
+      <p>⌘O puts the questions first, longest waiting at the top, with the lines around each one. Next, what finished while you were away, with its recap and PR checks. Then what’s still running, and everything quiet in one line. NEW marks what changed since you last looked.</p>
+    </div>
+    <div class="lanes" aria-hidden="true"><span class="lane amber">NEEDS YOU</span><span class="lane">TO REVIEW</span><span class="lane">WORKING</span><span class="lane">QUIET</span></div>
+    <div class="frame"><img src="screenshots/overview.png" width="2880" height="1752" alt="Overview in four lanes: three sessions that need you with their questions and last lines, two finished ones to review with recaps and PR checks, five working, and five quiet" loading="lazy"></div>
+  </section>
+
+  <section class="sec feature flip" aria-labelledby="fq">
+    <div class="f-text">
+      <h2 id="fq">Answer from any app</h2>
+      <p>One shortcut, from your editor or your browser, slides down the tab that needs you. Answer the question there and go back to what you were doing. With nothing waiting, it’s a quick shell.</p>
+    </div>
+    <div class="f-vis">
+      <div class="desk" role="img" aria-label="The quick terminal slid down over another app, showing a Claude Code session asking to run terraform apply">
+        <div class="app"><i></i><i></i><i></i><i></i></div>
+        <div class="panel-q"><img src="screenshots/quick.png" width="3024" height="760" alt="" loading="lazy"></div>
       </div>
     </div>
   </section>
@@ -543,11 +612,11 @@ footer .alt img{display:block;width:148px;height:48px}
   <section class="sec feature" aria-labelledby="f3">
     <div class="f-text">
       <h2 id="f3">Find a tab by what you remember</h2>
-      <p>⌘P searches titles, projects, branches, PRs and files. With the optional helper it ranks by meaning: “the tab where I was fixing login”.</p>
+      <p>⌘P searches titles, projects, branches, PRs, prompts and recaps, even for tabs you closed last week. Reopen one and its folder, output and agent session come back. With the optional helper it ranks by meaning: “the tab where I was fixing login”.</p>
     </div>
     <div class="f-vis">
       <div class="shot switcher">
-        <div class="frame"><img src="screenshots/switcher.png" width="2880" height="1758" alt="⌘P with “pay” typed: tabs that need you first, then matches by title, project, recap and PR" loading="lazy" onerror="var s=this.closest('.shot');if(s)s.classList.add('no-img');this.remove()"></div>
+        <div class="frame"><img src="site/shots/closed.png" width="1440" height="965" alt="⌘P on its Closed filter: tabs closed today and this week, each with its project, branch, recap and PR" loading="lazy" onerror="var s=this.closest('.shot');if(s)s.classList.add('no-img');this.remove()"></div>
         <div class="mock sw" role="img" aria-label="The ⌘P switcher with the query “the tab where I was fixing login” and Fix login redirect loop as the best match">
           <div class="sw-q">the tab where I was fixing login<span class="sp"></span><span class="k">⌘P</span></div>
           <div class="sw-r sel"><img class="ico" src="site/claude-64.png" width="22" height="22" alt=""><span class="tx"><span class="a">Fix login redirect loop</span><span class="b">web-dashboard · fix/auth-redirect</span></span><span class="best">best match</span></div>
@@ -560,8 +629,8 @@ footer .alt img{display:block;width:148px;height:48px}
 
   <section class="sec feature flip" aria-labelledby="f4">
     <div class="f-text">
-      <h2 id="f4">Restart without losing your place</h2>
-      <p>Tabs and scrollback come back after a quit or an update, and Claude sessions pick up where they stopped.</p>
+      <h2 id="f4">Updates don’t stop your agents</h2>
+      <p>Every tab’s shell runs in a small background process, so an update, Restart T1K or even a crash leaves your agents running. T1K comes back to the same shells and screens. After a quit, tabs and scrollback return and Claude sessions resume.</p>
     </div>
     <div class="f-vis">
       <div class="win restore" role="img" aria-label="T1K restoring its tabs after a restart: Restoring 12 of 31, with Claude sessions resuming">
@@ -599,6 +668,47 @@ footer .alt img{display:block;width:148px;height:48px}
   ⎿  6 passed</pre>
         </div>
         <div class="r-pill-wrap"><span class="r-pill"><svg class="spin" style="color:var(--spin)"><use href="#spinner"/></svg>Resuming Claude session…</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec also" aria-labelledby="also-h">
+    <h2 id="also-h">Built for many at once</h2>
+    <div class="tiles">
+      <div class="tile span2">
+        <div class="pic"><img src="site/shots/broadcast.png" width="1060" height="246" alt="The broadcast compose bar: “run the tests and fix what fails”, Send to 2 tabs" loading="lazy"></div>
+        <h3>Type once, send to many</h3>
+        <p>Broadcast to every pane of a tab, a whole project or tabs you pick. Agent tabs get one whole prompt; busy ones are skipped.</p>
+      </div>
+      <div class="tile tall">
+        <div class="pic"><img src="site/shots/usage.png" width="1250" height="1180" alt="The plan usage popover: 5-hour and weekly limits for Claude Code, Codex and Antigravity" loading="lazy"></div>
+        <h3>Plan limits at a glance</h3>
+        <p>5-hour and weekly usage for Claude, Codex and Antigravity, and how full each session’s context is.</p>
+      </div>
+      <div class="tile">
+        <span class="k">⌘D · ⌘⇧D</span>
+        <h3>Panes that speak up</h3>
+        <p>Up to four panes per tab. An agent in a side pane that asks for you shows on its tab’s row, and ⌘J lands on that pane.</p>
+      </div>
+      <div class="tile">
+        <span class="k">Settings › Triggers</span>
+        <h3>Triggers</h3>
+        <p>When a tab prints a match, an agent needs you or a command fails: run a command, open a pane, or ask with buttons.</p>
+      </div>
+      <div class="tile">
+        <span class="k">◌ checks again in 4m</span>
+        <h3>Knows when it’s not done</h3>
+        <p>A session that finished its turn but still has background agents, a monitor or a wake-up says Watching, with a countdown.</p>
+      </div>
+      <div class="tile">
+        <span class="k">⌘N</span>
+        <h3>Windows, and a Dock that counts</h3>
+        <p>⌘N for another window with its own tabs. ⌘J, the Dock badge and Overview cover every window.</p>
+      </div>
+      <div class="tile">
+        <span class="k">OSC 9 · 777</span>
+        <h3>Notifications from anything</h3>
+        <p>Programs that post notifications mark their tab unread and show a macOS banner that takes you there.</p>
       </div>
     </div>
   </section>
