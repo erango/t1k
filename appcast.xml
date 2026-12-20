@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.36</title>
+      <pubDate>Sun, 20 Dec 2026 13:20:44 +0200</pubDate>
+      <sparkle:version>0.1.36</sparkle:version>
+      <sparkle:shortVersionString>0.1.36</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.36</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>⌘O sorts tabs into lanes: Needs you, To review, Working and Quiet</li><li>Needs-you cards show the question and how long it has waited; review cards show the recap and PR checks</li><li>NEW marks tabs that changed since Overview was last open; ⌫ marks a finished tab seen</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.36/T1K-0.1.36.zip" type="application/octet-stream" sparkle:edSignature="OCloXigueRpiXYgTd8bjNW0KVzUHX6672KXIRlcVAaBVif/Uzanrjcw0e4xdJFEl1xXyQ80xa6n5J60VwY9zDg==" length="13842634" />
+    </item>
+    <item>
       <title>T1K 0.1.35</title>
       <pubDate>Thu, 17 Dec 2026 23:39:41 +0200</pubDate>
       <sparkle:version>0.1.35</sparkle:version>
