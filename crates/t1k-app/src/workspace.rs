@@ -402,6 +402,9 @@ pub struct Workspace {
     pub last_archived: Option<String>,
     /// Settings' "Clear…" was pressed once; the next press clears tab history.
     pub confirm_clear_history: bool,
+    /// Each tab's overview lane when ⌘O last opened, and the time before (canvas v3-bj NEW).
+    pub overview_snap: HashMap<String, usize>,
+    pub overview_prev: HashMap<String, usize>,
     pub close_toast: Option<(String, Instant)>,
     pub toast_task: Option<gpui::Task<()>>,
     /// A tab whose × asked "Stop <program>?" in its row.
@@ -640,6 +643,8 @@ impl Workspace {
             closed: Vec::new(),
             last_archived: None,
             confirm_clear_history: false,
+            overview_snap: HashMap::new(),
+            overview_prev: HashMap::new(),
             close_toast: None,
             toast_task: None,
             broadcast: None,
@@ -3503,8 +3508,8 @@ impl Render for Workspace {
                 } else if matches!(this.overlay, Overlay::Overview { .. }) {
                     this.close_overlay(window, cx);
                 } else {
-                    let selected = this.visual_order().iter().position(|&i| i == this.active).unwrap_or(0);
-                    this.open_overlay(Overlay::Overview { selected }, window, cx);
+                    // Starts on the longest-waiting tab that needs you, else the newest result.
+                    this.open_overlay(Overlay::Overview { selected: 0 }, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &RenameTab, window, cx| this.start_rename(this.active, window, cx)))

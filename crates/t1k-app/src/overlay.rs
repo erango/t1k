@@ -271,6 +271,11 @@ impl Workspace {
         if let Overlay::Rename { text, .. } | Overlay::RenameGroup { text, .. } = &o {
             self.edit_sel = input::Sel::all(text);
         }
+        // Overview marks what moved lanes since it was last open.
+        if matches!(o, Overlay::Overview { .. }) && !matches!(self.overlay, Overlay::Overview { .. }) && !self.setup_samples() {
+            let now = crate::overview::snapshot(self);
+            self.overview_prev = std::mem::replace(&mut self.overview_snap, now);
+        }
         self.overlay = o;
         window.focus(&self.overlay_focus);
         cx.notify();
@@ -377,14 +382,29 @@ impl Workspace {
                     Some(Overlay::Palette { query, selected })
                 }
             },
-            Overlay::Overview { mut selected } => {
-                let samples = self.setup_samples();
-                let order = if samples { crate::setup::sample_cards() } else { self.visual_order() };
+            Overlay::Overview { mut selected } if self.setup_samples() => {
+                let order = crate::setup::sample_cards();
                 let cols = Self::overview_cols(window);
                 let last = order.len().saturating_sub(1);
                 match ev.keystroke.key.as_str() {
+                    "escape" | "enter" => None,
+                    k => {
+                        match k {
+                            "left" => selected = selected.saturating_sub(1),
+                            "right" => selected = (selected + 1).min(last),
+                            "up" => selected = selected.saturating_sub(cols),
+                            "down" => selected = (selected + cols).min(last),
+                            _ => {}
+                        }
+                        Some(Overlay::Overview { selected })
+                    }
+                }
+            }
+            Overlay::Overview { selected } => {
+                let lanes = crate::overview::lanes(self);
+                let order = crate::overview::flat(&lanes);
+                match ev.keystroke.key.as_str() {
                     "escape" => None,
-                    "enter" if samples => None,
                     "enter" => {
                         let pick = order.get(selected).copied();
                         self.close_overlay(window, cx);
@@ -393,21 +413,25 @@ impl Workspace {
                         }
                         return;
                     }
-                    k => {
-                        match k {
-                            "left" => selected = selected.saturating_sub(1),
-                            "right" => selected = (selected + 1).min(last),
-                            "up" => selected = selected.saturating_sub(cols),
-                            "down" => selected = (selected + cols).min(last),
-                            _ => {
-                                // Typing in the overview starts a search.
-                                let mut q = String::new();
-                                if let Key::Edited = input::handle(&mut q, ev) {
-                                    self.overlay = Overlay::Switcher { query: q, selected: 0 };
-                                    cx.notify();
-                                    return;
-                                }
+                    // Seen: a finished tab you don't need to open drops to Quiet.
+                    "backspace" => {
+                        if let Some(&i) = order.get(selected) {
+                            if let Some(t) = self.tabs.get_mut(i).filter(|t| t.unread && !t.needs_you()) {
+                                t.unread = false;
+                                self.save();
                             }
+                        }
+                        let n = crate::overview::flat(&crate::overview::lanes(self)).len();
+                        Some(Overlay::Overview { selected: selected.min(n.saturating_sub(1)) })
+                    }
+                    k @ ("left" | "right" | "up" | "down") => Some(Overlay::Overview { selected: crate::overview::step(&lanes, selected, k) }),
+                    _ => {
+                        // Typing in the overview starts a search.
+                        let mut q = String::new();
+                        if let Key::Edited = input::handle(&mut q, ev) {
+                            self.overlay = Overlay::Switcher { query: q, selected: 0 };
+                            cx.notify();
+                            return;
                         }
                         Some(Overlay::Overview { selected })
                     }
@@ -943,7 +967,7 @@ fn sample_card(ws: &Workspace, i: usize, selected: bool, cx: &mut Context<Worksp
         .into_any_element()
 }
 
-fn scrim(ws: &Workspace, close_on_click: bool, cx: &mut Context<Workspace>) -> gpui::Stateful<Div> {
+pub(crate) fn scrim(ws: &Workspace, close_on_click: bool, cx: &mut Context<Workspace>) -> gpui::Stateful<Div> {
     div()
         .id("overlay")
         .absolute()
@@ -1132,70 +1156,7 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
             Some(scrim(ws, true, cx).bg(gpui::black().opacity(0.25)).flex().justify_center().items_start().child(panel).into_any_element())
         }
         Overlay::Overview { selected } if ws.setup_samples() => Some(sample_overview(ws, *selected, cx)),
-        Overlay::Overview { selected } => {
-            let order = ws.visual_order();
-            let sel = order.get(*selected).copied();
-            let mut grid = div().flex().flex_wrap().gap(px(GAP)).content_start();
-            for &i in &order {
-                grid = grid.child(card(ws, i, sel == Some(i), None, cx));
-            }
-            // Other windows (canvas v3-aq): a section each, under this window's own.
-            let others = crate::windows::others(ws.hub_id);
-            let heading = |text: String| div().pt(px(6.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_tertiary).child(text);
-            let mut sections = div().flex().flex_col().gap(px(14.));
-            if others.is_empty() {
-                sections = sections.child(grid);
-            } else {
-                sections = sections.child(heading(format!("THIS WINDOW · {}", ws.window_name().to_uppercase()))).child(grid);
-                for o in &others {
-                    let Ok(e) = o.handle.entity(cx) else { continue };
-                    let ow = e.read(cx);
-                    // Who needs you first, then the sidebar's order.
-                    let mut idx = ow.visual_order();
-                    idx.sort_by_key(|&i| !ow.tabs[i].needs_you());
-                    let mut g = div().flex().flex_wrap().gap(px(GAP)).content_start();
-                    for i in idx {
-                        g = g.child(card(ow, i, false, Some(o.handle), cx));
-                    }
-                    sections = sections.child(heading(format!("WINDOW · {}", o.name.to_uppercase()))).child(g);
-                }
-            }
-            Some(
-                scrim(ws, false, cx)
-                    .bg(ui.bg_chrome.opacity(0.97))
-                    .flex()
-                    .flex_col()
-                    .p(px(32.))
-                    .pt(px(48.))
-                    .gap(px(16.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child("Overview"))
-                            .child({
-                                let projects = ws.grouped().len();
-                                let count = |f: &dyn Fn(&crate::workspace::Tab) -> bool| ws.tabs.iter().filter(|t| f(t)).count();
-                                let needs = count(&|t| matches!(t.status(), Some(Status::NeedsInput { .. })));
-                                let errors = count(&|t| matches!(t.status(), Some(Status::Error { .. })));
-                                let working = count(&|t| t.status() == Some(&Status::Working));
-                                let mono = |text: String, c: gpui::Hsla| div().text_size(px(11.5)).font_family("JetBrains Mono").text_color(c).child(text);
-                                div()
-                                    .flex()
-                                    .gap(px(12.))
-                                    .child(mono(format!("{} tabs · {projects} projects", ws.tabs.len()), ui.text_tertiary))
-                                    .when(needs > 0, |d| d.child(mono(format!("{needs} needs you"), ui.status_needs)))
-                                    .when(errors > 0, |d| d.child(mono(format!("{errors} error"), ui.status_error)))
-                                    .when(working > 0, |d| d.child(mono(format!("{working} working"), ui.text_secondary)))
-                            })
-                            .child(div().flex_1())
-                            .child(div().text_size(px(12.)).text_color(ui.text_tertiary).child("Type to filter · arrows move · ↵ opens · esc")),
-                    )
-                    .child(div().id("overview-scroll").flex_1().overflow_y_scroll().child(sections))
-                    .into_any_element(),
-            )
-        }
+        Overlay::Overview { selected } => Some(crate::overview::render(ws, *selected, cx)),
         Overlay::Rename { .. } | Overlay::RenameGroup { .. } => {
             let (title, text, hint) = match &ws.overlay {
                 Overlay::Rename { tab, text } => (
@@ -1341,138 +1302,6 @@ fn keycap(ui: t1k_themes::UiColors, label: &'static str) -> Div {
 }
 
 
-fn status_text(t: &crate::workspace::Tab) -> String {
-    if let Some(w) = t.watching() {
-        return match w.countdown() {
-            Some(c) if c != "now" => format!("Watching · checks again {c}"),
-            _ => "Watching".into(),
-        };
-    }
-    match t.status() {
-        Some(Status::Working) => "Working".into(),
-        Some(Status::NeedsInput { .. }) => "Needs you".into(),
-        Some(Status::Error { .. }) => "Error".into(),
-        Some(Status::Done) if t.unread => "Done · unread".into(),
-        Some(Status::Done) => "Done".into(),
-        Some(Status::Idle) => "Idle".into(),
-        Some(Status::Ended) => "Ended".into(),
-        None if t.program.is_some() => t.program.clone().unwrap_or_default(),
-        None => "Shell".into(),
-    }
-}
-
-/// One tab's card in the overview. `other`: the tab is in another window (canvas v3-aq);
-/// opening it brings that window forward.
-fn card(ws: &Workspace, i: usize, selected: bool, other: Option<gpui::WindowHandle<Workspace>>, cx: &Context<Workspace>) -> AnyElement {
-    let ui = ws.ui;
-    let t = &ws.tabs[i];
-    let since = t.agent.as_ref().map(|a| {
-        let s = a.since.elapsed().as_secs();
-        if s < 60 { format!("{s}s") } else if s < 3600 { format!("{}m", s / 60) } else { format!("{}h", s / 3600) }
-    });
-    let mut facts: Vec<String> = Vec::new();
-    if let Some(a) = &t.agent {
-        if let Some(b) = &a.branch {
-            facts.push(format!("⎇ {b}"));
-        }
-        for (n, _) in a.prs.iter().take(3) {
-            facts.push(format!("PR #{n}"));
-        }
-    }
-    let rim = match t.status() {
-        Some(Status::NeedsInput { .. }) => Some(ui.status_needs),
-        Some(Status::Error { .. }) => Some(ui.status_error),
-        _ => None,
-    };
-    div()
-        .id(SharedString::from(format!("card-{}", t.id)))
-        .w(px(CARD_W))
-        .h(px(CARD_H))
-        .p(px(12.))
-        .rounded(px(9.))
-        .bg(ui.bg_raised)
-        .border_1()
-        .border_color(if selected { ui.accent } else { rim.map(|c| c.opacity(0.45)).unwrap_or(ui.border) })
-        .when(selected, |d| d.shadow_md())
-        .hover(move |d| d.bg(ui.bg_hover))
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .on_click(cx.listener({
-            let id = t.id.clone();
-            move |this, _, window, cx| {
-                this.close_overlay(window, cx);
-                match other {
-                    None => this.activate(i, window, cx),
-                    Some(w) => {
-                        let id = id.clone();
-                        cx.defer(move |cx| {
-                            let _ = w.update(cx, |ws, window, cx| {
-                                window.activate_window();
-                                if let Some(ix) = ws.tabs.iter().position(|t| t.id == id) {
-                                    ws.activate(ix, window, cx);
-                                }
-                            });
-                        });
-                    }
-                }
-            }
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(11.))
-                .text_color(ui.text_tertiary)
-                .child(crate::sidebar::glyph(t, ui, ws.started, t.program.is_some(), 1.))
-                .child(status_text(t))
-                .child(div().flex_1())
-                .children(since)
-                .child(div().child(ws.group_label(&t.group))),
-        )
-        .child(
-            div()
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ui.text_primary)
-                .truncate()
-                .child(t.title()),
-        )
-        .child(div().text_size(px(12.)).text_color(ui.text_secondary).line_clamp(1).child(t.subtitle()))
-        .when(!facts.is_empty(), |d| {
-            d.child(div().flex().gap(px(8.)).text_size(px(10.5)).font_family("JetBrains Mono").text_color(ui.text_quiet).children(facts))
-        })
-        .child({
-            // Mini terminal: the last lines on screen, newest last; colored by state.
-            let lines = t.view.read(cx).terminal.last_output_lines(3);
-            let last_color = match t.status() {
-                Some(Status::NeedsInput { .. }) => ui.status_needs,
-                Some(Status::Error { .. }) => ui.status_error,
-                _ => ui.text_secondary,
-            };
-            let n = lines.len();
-            div()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .rounded(px(5.))
-                .px(px(8.))
-                .py(px(5.))
-                .bg(ui.bg_sidebar)
-                .border_1()
-                .border_color(ui.border)
-                .flex()
-                .flex_col()
-                .justify_end()
-                .font_family("JetBrains Mono")
-                .text_size(px(10.5))
-                .children(lines.into_iter().enumerate().map(move |(j, l)| {
-                    div().flex_none().truncate().text_color(if j + 1 == n { last_color } else { ui.text_quiet }).child(l)
-                }))
-        })
-        .into_any_element()
-}
 
 fn menu(ws: &Workspace, tab: usize, at: Point<Pixels>, window: &Window, cx: &mut Context<Workspace>) -> AnyElement {
     let ui = ws.ui;

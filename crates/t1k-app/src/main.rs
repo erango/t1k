@@ -28,6 +28,7 @@ mod markdown;
 mod menus;
 mod outputs_panel;
 mod overlay;
+mod overview;
 mod palette;
 mod platform;
 mod quick;
