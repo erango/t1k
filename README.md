@@ -30,15 +30,19 @@ When ten or thirty agent sessions run side by side (Claude Code, Codex, Antigrav
 
   <img src="docs/screenshots/needs-you.png" alt="The sidebar with three tabs in the Needs you queue, and the hover card of one waiting to run terraform apply" width="720">
 
-- **Find anything.** ⌘P finds a tab by title, project, branch, PR number, recap or path. ⌘O shows every agent as a card. ⌘⇧P runs any command.
+- **Overview.** ⌘O sorts every session into lanes: Needs you (longest waiting first, with the question and the lines around it), To review (finished, with the recap and PR checks), Working and Quiet. NEW marks what changed since you last looked.
 
-  <img src="docs/screenshots/overview.png" alt="Overview: every agent as a card with its state, branch, PR and last lines" width="720">
+  <img src="docs/screenshots/overview.png" alt="Overview in four lanes: three sessions that need you, two to review, five working and five quiet" width="720">
+
+- **Answer from any app.** The quick terminal (Settings › Quick terminal) is a shortcut that slides down the tab that needs you over whatever app you're in; with nothing waiting it's a quick shell.
+- **Find anything.** ⌘P finds a tab by title, project, branch, PR number, prompt, recap or path, including tabs you closed, which reopen with their output and agent session. ⌘⇧P runs any command.
 
 - **Tabs that outlive the app.** Every tab's shell runs in a small background process, so updating T1K, Restart T1K (in the T1K menu) or even a crash doesn't stop what's running: the app comes back to the same shells and screens. Quitting still ends them.
 - **Outputs.** ⌘⇧O lists what each session produced: PRs with their CI checks and review state, artifacts, docs, tickets, deploys and edited files.
 
   <img src="docs/screenshots/outputs.png" alt="The outputs panel with two PRs, an artifact, a ticket, a deploy and four edited files" width="720">
 
+- **Built for many at once.** Broadcast input to a tab's panes, a project or tabs you pick; up to four panes per tab, with agents in side panes counted in Needs you; triggers on output, questions or failed commands; plan usage limits for Claude, Codex and Antigravity; several windows.
 - **A real terminal.** GPU-rendered with Zed's GPUI and alacritty's terminal core: truecolor, splits, find, prompt jumping, clickable file paths, PRs and ticket keys, and a Markdown viewer for files. 22 built-in themes, plus importers for Ghostty, iTerm2, Alacritty, Windows Terminal and base16.
 
 More screenshots, and how they're made, are in [docs/screenshots](docs/screenshots/README.md).
