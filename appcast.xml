@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.37</title>
+      <pubDate>Mon, 21 Dec 2026 17:37:01 +0200</pubDate>
+      <sparkle:version>0.1.37</sparkle:version>
+      <sparkle:shortVersionString>0.1.37</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.37</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>Pin tabs to the top of the Active only sidebar: they stay there whatever their state (right-click › Pin to top)</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.37/T1K-0.1.37.zip" type="application/octet-stream" sparkle:edSignature="G/q4dopvXpRZHjEa2TA5Hwu09oMZRDtHlxPg/9jszIjIQmjMqcdAI7HVliegLSZQI8m5xjtEKWrPR4N4aaJlDw==" length="13864058" />
+    </item>
+    <item>
       <title>T1K 0.1.36</title>
       <pubDate>Sun, 20 Dec 2026 13:20:44 +0200</pubDate>
       <sparkle:version>0.1.36</sparkle:version>
