@@ -31,6 +31,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     // Before layout, so this frame draws the list (and its sticky header) where the glide is now.
     step_glide(ws);
     let groups = ws.sidebar_groups();
+    let pins = ws.sidebar_pins();
     let filtering = ws.config.sidebar.active_only;
     let dragging = ws.dragging_tab.is_some() && cx.has_active_drag();
 
@@ -66,12 +67,38 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         let sh = &ws.sidebar_scroll;
         let (off, top) = (sh.offset().y, sh.bounds().top());
         let h = px(26.);
+        // The pinned block, when there is one, is the list's first child.
+        let skip = usize::from(!pins.is_empty());
         groups.iter().enumerate().find_map(|(i, (key, tabs))| {
-            let b = sh.bounds_for_item(i)?;
+            let b = sh.bounds_for_item(i + skip)?;
             let (y, bottom) = (b.top() + off, b.bottom() + off);
             (y < top && bottom > top + px(8.)).then(|| (key.clone(), tabs.clone(), (bottom - top - h).min(px(0.))))
         })
     };
+
+    // Pinned tabs (canvas v3-bk): above every group while Active only is on, whatever their
+    // state. Headed like a group, without its color line or fold.
+    if !pins.is_empty() {
+        let mut block = div().flex().flex_col().child(
+            div()
+                .h(px(26.))
+                .mx(px(INSET))
+                .pl(px(16.))
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .text_size(px(12. * k))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ui.text_secondary)
+                // In the group icon's slot, so "Pinned" lines up with the group names.
+                .child(div().w(px(ws.config.interface.icon_size(false))).flex_none().flex().justify_center().child(crate::icons::pin(ui.text_tertiary, 12.)))
+                .child("Pinned"),
+        );
+        for &ix in &pins {
+            block = block.child(row(ws, ix, cx));
+        }
+        list = list.child(block);
+    }
 
     for (key, tabs) in groups {
         let tally = Tally::of(ws, &tabs);
@@ -157,7 +184,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     }
     // Active only: one quiet line for what it hides, with a way back.
     if filtering {
-        let shown: usize = ws.sidebar_groups().iter().map(|(_, t)| t.len()).sum();
+        let shown: usize = ws.sidebar_groups().iter().map(|(_, t)| t.len()).sum::<usize>() + ws.sidebar_pins().len();
         let hidden = ws.tabs.len().saturating_sub(shown);
         if hidden > 0 {
             list = list.child(
@@ -769,6 +796,7 @@ fn row(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
             .child(div().size(px(13.)).flex_none().child(watch_ring(ui.text_tertiary, ws.started, 5.25)))
     });
     let unseen = tab.unread || tab.reminder_due;
+    let pinned_in = (ws.config.sidebar.active_only && tab.pinned_at.is_some()).then(|| ws.group_label(&tab.group));
     // A pending reminder shows a quiet clock after the title.
     let pending = (tab.reminder_at.is_some() && !tab.reminder_due).then(|| {
         div().flex_none().text_size(px(11. * k)).text_color(ui.text_tertiary).child("◷")
@@ -903,6 +931,10 @@ fn row(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
                             div().flex_none().text_size(px(11. * k)).text_color(ui.text_tertiary).child(format!("in {}", w.source.label()))
                         }))
                         .children(pending)
+                        // A pinned row sits outside its group (canvas v3-bk): it names it.
+                        .children(pinned_in.map(|g| {
+                            div().flex_none().max_w(px(90.)).truncate().text_size(px(11.5 * k)).text_color(ui.text_disabled).child(g)
+                        }))
                         .children(crate::restore::row_note(ws, &tab.id, ui))
                         .children(crate::broadcast::row_mark(ws, &tab.id, k))
                         .children(asker)

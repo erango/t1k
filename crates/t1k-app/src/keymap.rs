@@ -63,6 +63,7 @@ pub const ALL: &[Bind] = &[
     b!("secure_input", "Secure Keyboard Entry", "Window", [], ToggleSecureInput),
     b!("toggle_sidebar", "Show / hide sidebar", "Window", ["cmd-\\"], ToggleSidebar),
     b!("sidebar_active_only", "Show active tabs only", "Window", ["cmd-shift-a"], ToggleActiveOnly),
+    b!("pin_tab", "Pin tab to the top of Active only", "Tabs", [], TogglePinTab),
     b!("toggle_appearance", "Dark / light", "Window", ["cmd-shift-l"], ToggleAppearance),
     b!("theme_picker", "Choose theme", "Window", [], ShowThemePicker),
     b!("split_right", "Split right", "Window", ["cmd-d"], SplitRight),

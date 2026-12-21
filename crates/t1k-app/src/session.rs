@@ -21,6 +21,9 @@ pub struct SavedTab {
     /// Group the user moved this tab to (it stays there whatever its folder).
     #[serde(default)]
     pub pinned_group: Option<PathBuf>,
+    /// Pinned to the top of the Active only sidebar: when, as a sort key (canvas v3-bk).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<u64>,
     /// Split pane: its folder and whether it sits below the main pane.
     #[serde(default)]
     pub split: Option<(Option<PathBuf>, bool)>,

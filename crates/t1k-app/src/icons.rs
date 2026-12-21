@@ -246,6 +246,24 @@ pub fn lock(color: Hsla, size: f32) -> impl IntoElement {
     }, color)
 }
 
+/// A push pin, point down (pinned tabs, canvas v3-bk).
+pub fn pin(color: Hsla, size: f32) -> impl IntoElement {
+    icon_at(size, |pt, p| {
+        // Head and body: a short bar on top, the sides flaring out to a flat base.
+        p.move_to(pt(4.75, 2.));
+        p.line_to(pt(9.25, 2.));
+        p.move_to(pt(5.5, 2.));
+        p.line_to(pt(5.5, 5.75));
+        p.line_to(pt(3.5, 8.25));
+        p.line_to(pt(10.5, 8.25));
+        p.line_to(pt(8.5, 5.75));
+        p.line_to(pt(8.5, 2.));
+        // Needle.
+        p.move_to(pt(7., 8.25));
+        p.line_to(pt(7., 12.25));
+    }, color)
+}
+
 /// A plus (new tab).
 pub fn plus(color: Hsla) -> impl IntoElement {
     plus_at(color, 14.)

@@ -222,14 +222,20 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         .items_center()
         .gap(px(12.))
         .pb(px(12.));
-    for (key, tabs) in ws.sidebar_groups() {
-        let color = ws.group_color(&key);
+    // Pinned tabs first (canvas v3-bk), under a pin instead of a group mark; the empty key
+    // stands for them, since no group has it.
+    let pins = ws.sidebar_pins();
+    let pinned = (!pins.is_empty()).then(|| (std::path::PathBuf::new(), pins));
+    for (key, tabs) in pinned.into_iter().chain(ws.sidebar_groups()) {
+        let is_pins = key.as_os_str().is_empty();
+        let color = ws.group_color(&key).filter(|_| !is_pins);
         let mut g = div().relative().w_full().flex().flex_col().items_center();
         // The group's icon, or a short bar in its color; the same line as the sidebar runs
         // down its tabs.
         g = g.child(div().h(px(16.)).flex().items_center().map(|d| match ws.group_icons.get(&key) {
-            Some(i) => d.child(crate::custom_icon::mark(i, ui, 16., 13.)),
-            None => d.child(div().w(px(12.)).h(px(2.)).rounded(px(1.)).bg(color.unwrap_or(ui.text_disabled))),
+            _ if is_pins => d.child(crate::icons::pin(ui.text_tertiary, 13.)).into_any_element(),
+            Some(i) => d.child(crate::custom_icon::mark(i, ui, 16., 13.)).into_any_element(),
+            None => d.child(div().w(px(12.)).h(px(2.)).rounded(px(1.)).bg(color.unwrap_or(ui.text_disabled))).into_any_element(),
         }));
         if let Some(c) = color {
             let a = if ws.theme.is_dark() { 0.5 } else { 0.55 };

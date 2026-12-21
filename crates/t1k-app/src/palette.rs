@@ -82,6 +82,11 @@ pub fn commands(ws: &Workspace) -> Vec<Command> {
         act("Check for Updates…", "", CheckForUpdates),
         act("Report a Bug…", "", ReportBug),
     ];
+    // Pins belong to the Active only filter (canvas v3-bk): offered only while it's on.
+    if c.sidebar.active_only {
+        let pinned = ws.tabs.get(ws.active).is_some_and(|t| t.pinned_at.is_some());
+        v.push(act(if pinned { "Unpin Tab" } else { "Pin Tab to Top" }, "", TogglePinTab));
+    }
     let found = ws.import_found.as_ref().filter(|f| !f.is_empty()).map(|f| format!("Found {} in {}", f.len(), f[0].source.label())).unwrap_or_default();
     v.push(Command { label: "Import Tabs from Other Terminals…".into(), keys: found, run: Run::Import });
     v.push(Command { label: "Match Your Terminal's Font and Colors…".into(), keys: String::new(), run: Run::Match });

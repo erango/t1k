@@ -60,6 +60,8 @@ pub struct Tab {
     pub last_session: Option<String>,
     /// Set when the user moved the tab to a group by hand; folder changes don't regroup it.
     pub pinned_group: Option<PathBuf>,
+    /// Pinned to the top of the Active only sidebar (canvas v3-bk): when, as a sort key.
+    pub pinned_at: Option<u64>,
     /// An emoji, app icon or image chosen to stand in for the program icon.
     pub icon: Option<crate::custom_icon::Icon>,
     /// Brought over from another terminal: where from ("Warp ttys004"), so it isn't again.
@@ -843,6 +845,7 @@ impl Workspace {
                 tab.last_session = t.last_session;
                 tab.icon = t.icon;
                 tab.origin = t.origin;
+                tab.pinned_at = t.pinned_at;
                 if let Some(g) = t.pinned_group {
                     tab.group = g.clone();
                     tab.pinned_group = Some(g);
@@ -869,6 +872,15 @@ impl Workspace {
         }
         if first_launch && !demo {
             this.open_overlay(Overlay::Welcome, window, cx);
+        }
+        // Debug aid: T1K_DEBUG_PIN=<title>,<title> pins the tabs whose titles start that way, in
+        // that order (canvas v3-bk; shows with T1K_DEBUG_SIDEBAR=active).
+        if let Ok(list) = std::env::var("T1K_DEBUG_PIN") {
+            for (n, want) in list.split(',').filter(|w| !w.is_empty()).enumerate() {
+                if let Some(t) = this.tabs.iter_mut().find(|t| t.title().starts_with(want)) {
+                    t.pinned_at = Some(n as u64 + 1);
+                }
+            }
         }
         // Debug aid: T1K_DEBUG_SIDEBAR=rail|hidden|peek|drag:<x> starts collapsed / peeking /
         // mid-drag with the pointer at x.
@@ -1372,6 +1384,7 @@ impl Workspace {
             typed: None,
             last_session: None,
             pinned_group: None,
+            pinned_at: None,
             icon: None,
             origin: None,
             waiting: None,
@@ -2862,7 +2875,28 @@ impl Workspace {
             || matches!(t.status(), Some(Status::Working | Status::NeedsInput { .. } | Status::Error { .. }))
     }
 
+    /// Tabs pinned to the top of the Active only sidebar (canvas v3-bk), in the order they were
+    /// pinned. Pins belong to the filter: with every tab showing there are none.
+    pub fn sidebar_pins(&self) -> Vec<usize> {
+        if !self.config.sidebar.active_only {
+            return Vec::new();
+        }
+        let mut pins: Vec<usize> = (0..self.tabs.len()).filter(|&i| self.tabs[i].pinned_at.is_some()).collect();
+        pins.sort_by_key(|&i| self.tabs[i].pinned_at);
+        pins
+    }
+
+    /// Pin a tab to the top of the Active only sidebar, or unpin it.
+    pub fn toggle_pin(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let next = self.tabs.iter().filter_map(|t| t.pinned_at).max().unwrap_or(0) + 1;
+        let Some(t) = self.tabs.get_mut(ix) else { return };
+        t.pinned_at = if t.pinned_at.is_some() { None } else { Some(next) };
+        self.save();
+        cx.notify();
+    }
+
     /// The sidebar's groups, less the tabs the Active only filter hides (and groups left empty).
+    /// Pinned tabs leave their groups while the filter is on: they show above them.
     pub fn sidebar_groups(&self) -> Vec<(PathBuf, Vec<usize>)> {
         let groups = self.grouped();
         if !self.config.sidebar.active_only {
@@ -2871,7 +2905,7 @@ impl Workspace {
         groups
             .into_iter()
             .filter_map(|(k, tabs)| {
-                let tabs: Vec<usize> = tabs.into_iter().filter(|&i| self.is_active_tab(i)).collect();
+                let tabs: Vec<usize> = tabs.into_iter().filter(|&i| self.tabs[i].pinned_at.is_none() && self.is_active_tab(i)).collect();
                 (!tabs.is_empty()).then_some((k, tabs))
             })
             .collect()
@@ -2910,6 +2944,7 @@ impl Workspace {
                     last_session: t.agent.as_ref().map(|a| a.session_id.clone()).filter(|s| !s.is_empty())
                         .or_else(|| t.last_session.clone()),
                     pinned_group: t.pinned_group.clone(),
+                    pinned_at: t.pinned_at,
                     icon: t.icon.clone(),
                     origin: t.origin.clone(),
                     split: None,
@@ -3489,6 +3524,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.step(-1, window, cx)))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(|this, _: &ToggleActiveOnly, _, cx| this.toggle_active_only(cx)))
+            .on_action(cx.listener(|this, _: &TogglePinTab, _, cx| {
+                if this.config.sidebar.active_only {
+                    this.toggle_pin(this.active, cx)
+                }
+            }))
             .on_action(cx.listener(|this, a: &JumpToNeeds, window, cx| {
                 if !this.setup_intercept(crate::setup::Try::Jump, window, cx) {
                     this.jump_to_needs(a, window, cx)

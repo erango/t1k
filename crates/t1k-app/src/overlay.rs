@@ -1358,6 +1358,15 @@ fn menu(ws: &Workspace, tab: usize, at: Point<Pixels>, window: &Window, cx: &mut
         }),
     ));
     m = m.child(item("rename", "Rename…".into()).on_click(cx.listener(move |this, _, window, cx| this.start_rename(tab, window, cx))));
+    // Pins belong to the Active only filter (canvas v3-bk): no item while every tab shows.
+    if ws.config.sidebar.active_only {
+        m = m.child(item("pin", if t.pinned_at.is_some() { "Unpin".into() } else { "Pin to top".into() }).on_click(cx.listener(
+            move |this, _, window, cx| {
+                this.toggle_pin(tab, cx);
+                this.close_overlay(window, cx);
+            },
+        )));
+    }
     let id = t.id.clone();
     m = m.child(item("icon", if t.icon.is_some() { "Change icon…".into() } else { "Choose icon…".into() }).on_click(cx.listener(
         move |this, ev: &gpui::ClickEvent, window, cx| this.open_icon_picker(crate::group_icons::IconFor::Tab(id.clone()), ev.position(), window, cx),
