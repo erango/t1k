@@ -1291,7 +1291,7 @@ pub(crate) fn card(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> im
         chips.push((format!("⎇ {b}"), ui.text_secondary));
     }
     if let Some(a) = agent {
-        if let Some((n, url)) = a.prs.last() {
+        if let Some((n, url)) = a.own_prs().last() {
             let ci = ws.panel.prs.get(url).cloned().flatten().map(|i| {
                 let (ok, bad, wait) = i.checks;
                 if bad > 0 { format!(" ✗ {bad}") } else if wait > 0 { format!(" ● {wait}") } else if ok > 0 { format!(" ✓ {ok}") } else { String::new() }
@@ -1705,7 +1705,7 @@ fn facts(ws: &Workspace, tab: &crate::workspace::Tab) -> String {
         None => parts.extend(tab.cwd.as_deref().map(crate::groups::tilde)),
     }
     if let Some(a) = &tab.agent {
-        if let Some((n, url)) = a.prs.last() {
+        if let Some((n, url)) = a.own_prs().last() {
             let checks = match ws.panel.prs.get(url).cloned().flatten().map(|i| i.checks) {
                 Some((_, bad, _)) if bad > 0 => " ✗",
                 Some((_, _, wait)) if wait > 0 => " ●",

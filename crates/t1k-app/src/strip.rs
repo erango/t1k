@@ -351,7 +351,7 @@ pub struct TopOutput {
 fn top_output(ws: &Workspace, a: &t1k_agent::AgentState) -> Option<TopOutput> {
     let ui = ws.ui;
     let pr = |merged_wanted: bool| {
-        a.prs.iter().rev().find_map(|(n, url)| {
+        a.own_prs().into_iter().rev().find_map(|(n, url)| {
             let info = ws.panel.prs.get(url).cloned().flatten();
             let merged = info.as_ref().is_some_and(|i| i.state == "MERGED");
             let closed = info.as_ref().is_some_and(|i| i.state == "CLOSED");

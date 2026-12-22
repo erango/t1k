@@ -178,7 +178,7 @@ fn outputs(ws: &Workspace, t: &Tab) -> Vec<Div> {
     let ui = ws.ui;
     let mut v = Vec::new();
     let Some(a) = &t.agent else { return v };
-    for (n, url) in a.prs.iter().rev().take(2) {
+    for (n, url) in a.own_prs().into_iter().rev().take(2) {
         let info = ws.panel.prs.get(url).cloned().flatten();
         let (dot, ci) = match info.as_ref().map(|p| (p.finished(), p.ci())) {
             Some((true, _)) => (None, info.as_ref().map(|p| p.state.to_lowercase()).unwrap_or_default()),

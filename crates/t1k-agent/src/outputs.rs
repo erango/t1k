@@ -38,6 +38,8 @@ pub struct Output {
     /// description, from the call that published it. None when only its link was seen.
     pub icon: Option<String>,
     pub detail: Option<String>,
+    /// PRs: the session opened it (Claude's `pr-link` entry), not only mentioned its link.
+    pub opened: bool,
 }
 
 /// Map the Artifact tool's free-form `icon` word to one of T1K's artifact icons (canvas v3-ae).

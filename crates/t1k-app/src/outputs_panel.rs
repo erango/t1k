@@ -145,6 +145,14 @@ pub struct PanelState {
     /// FILES lists the files that are gone from disk (canvas v3-at A).
     pub show_deleted: bool,
     pub prs: HashMap<String, Option<PrInfo>>,
+    /// PRs GitHub didn't return: how many times in a row, and when to ask again.
+    pub(crate) misses: HashMap<String, (u32, Instant)>,
+    /// Requests that failed outright (offline, rate limited, no gh): how many in a row, and
+    /// when to ask again.
+    pub(crate) gh_down: Option<(u32, Instant)>,
+    pub(crate) scanned: Option<Instant>,
+    /// Every PR, in place of the sections (canvas v3-bl).
+    pub list: Option<crate::pr_list::PrList>,
     pub(crate) inflight: HashSet<String>,
     /// The PR section's refresh: when it last ran (debounce), and whether it's running.
     pub(crate) refreshed_at: Option<Instant>,
@@ -191,38 +199,83 @@ impl Workspace {
 }
 
 const PR_TTL: Duration = Duration::from_secs(300);
+/// A closed PR can be reopened; a merged one is never asked about again.
+const CLOSED_TTL: Duration = Duration::from_secs(3600);
 /// The refresh button does nothing again this soon after (GitHub's API is shared with gh).
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
-/// gh calls a refresh runs at once.
-const REFRESH_PARALLEL: usize = 6;
+/// PRs asked for in one request.
+const BATCH: usize = 50;
+/// The first request in a tab is small, so its newest PRs show their state sooner.
+const FIRST_BATCH: usize = 10;
 
-/// `gh pr view` → state, title, CI and review. None if gh is missing or the PR isn't
-/// reachable. Still one request per PR.
-fn fetch_pr(url: &str) -> Option<PrInfo> {
-    let out = Command::new("gh")
-        .env("PATH", crate::platform::tool_path())
-        .args(["pr", "view", url, "--json", "state,isDraft,statusCheckRollup,title,reviewDecision,latestReviews,mergedAt,closedAt"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    parse_pr(&out.stdout)
+/// How long to wait after the `n`th failure in a row: doubling from `first`, up to `most`.
+fn backoff(n: u32, first: Duration, most: Duration) -> Duration {
+    first.saturating_mul(1 << n.saturating_sub(1).min(10)).min(most)
 }
 
-/// The JSON `fetch_pr` asks gh for, as a `PrInfo`.
-fn parse_pr(json: &[u8]) -> Option<PrInfo> {
+/// What a request found for each PR; None for one GitHub didn't return (deleted, no access).
+type Found = Vec<(String, Option<PrInfo>)>;
+
+/// One GraphQL query for `n` PRs: state, title, CI (counted by GitHub) and review.
+fn batch_query(n: usize) -> String {
+    let vars: Vec<String> = (0..n).map(|i| format!("$u{i}:URI!")).collect();
+    let fields: Vec<String> = (0..n).map(|i| format!("p{i}:resource(url:$u{i}){{...F}}")).collect();
+    format!(
+        "query({}){{{}}} fragment F on PullRequest{{state isDraft title reviewDecision mergedAt closedAt \
+         latestReviews(first:20){{nodes{{state author{{login}}}}}} \
+         commits(last:1){{nodes{{commit{{statusCheckRollup{{contexts(first:1){{checkRunCountsByState{{state count}} statusContextCountsByState{{state count}}}}}}}}}}}}}}",
+        vars.join(","),
+        fields.join(" ")
+    )
+}
+
+/// Ask GitHub about up to `BATCH` PRs in one `gh` call. Err when the request itself failed
+/// (no gh, not signed in, offline, rate limited), which says nothing about the PRs.
+fn fetch_prs(urls: &[String]) -> Result<Found, String> {
+    let mut cmd = Command::new("gh");
+    cmd.env("PATH", crate::platform::tool_path()).args(["api", "graphql", "--hostname", "github.com", "-f"]).arg(format!("query={}", batch_query(urls.len())));
+    for (i, u) in urls.iter().enumerate() {
+        cmd.arg("-f").arg(format!("u{i}={u}"));
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    // gh exits 1 when any PR has an error (no access), with the others' answers on stdout.
+    if let Some(found) = parse_batch(&out.stdout, urls) {
+        return Ok(found);
+    }
+    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    // GitHub gives up on a query that takes it too long: ask in halves.
+    if urls.len() > FIRST_BATCH && ["HTTP 502", "HTTP 504"].iter().any(|c| err.contains(c)) {
+        let (a, b) = urls.split_at(urls.len() / 2);
+        let mut found = fetch_prs(a)?;
+        found.extend(fetch_prs(b)?);
+        return Ok(found);
+    }
+    Err(err)
+}
+
+/// The answer to `batch_query`, by url. None when it holds no data at all.
+fn parse_batch(json: &[u8], urls: &[String]) -> Option<Found> {
     let v: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let data = v["data"].as_object()?;
+    Some(urls.iter().enumerate().map(|(i, u)| (u.clone(), data.get(&format!("p{i}")).and_then(parse_pr))).collect())
+}
+
+/// One PR from the batch, as a `PrInfo`.
+fn parse_pr(v: &serde_json::Value) -> Option<PrInfo> {
+    // Null, or a URL that isn't a PR (an empty object).
+    let state = v["state"].as_str()?.to_string();
     let mut checks = (0, 0, 0);
-    for c in v["statusCheckRollup"].as_array().into_iter().flatten() {
-        // Check runs report "" as the conclusion while they run; status contexts use `state`.
-        let concl = c["conclusion"].as_str().filter(|s| !s.is_empty()).or(c["state"].as_str()).unwrap_or("");
-        match concl {
-            "SUCCESS" | "NEUTRAL" | "SKIPPED" => checks.0 += 1,
-            "FAILURE" | "ERROR" | "CANCELLED" | "TIMED_OUT" | "ACTION_REQUIRED" => checks.1 += 1,
-            _ => checks.2 += 1,
+    let contexts = &v["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+    for c in ["checkRunCountsByState", "statusContextCountsByState"].iter().flat_map(|k| contexts[*k].as_array().into_iter().flatten()) {
+        let n = c["count"].as_u64().unwrap_or(0) as u32;
+        match c["state"].as_str().unwrap_or("") {
+            "SUCCESS" | "NEUTRAL" | "SKIPPED" | "STALE" | "COMPLETED" => checks.0 += n,
+            "FAILURE" | "ERROR" | "CANCELLED" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => checks.1 += n,
+            _ => checks.2 += n,
         }
     }
     let reviewers = |state: &str| -> Vec<String> {
-        v["latestReviews"]
+        v["latestReviews"]["nodes"]
             .as_array()
             .into_iter()
             .flatten()
@@ -230,7 +283,6 @@ fn parse_pr(json: &[u8]) -> Option<PrInfo> {
             .filter_map(|r| r["author"]["login"].as_str().map(str::to_string))
             .collect()
     };
-    let state = v["state"].as_str().unwrap_or("").to_string();
     let ended = match state.as_str() {
         "MERGED" => v["mergedAt"].as_str().and_then(parse_time),
         "CLOSED" => v["closedAt"].as_str().and_then(parse_time),
@@ -271,16 +323,18 @@ impl Workspace {
     /// are history there, and one gh hasn't answered for yet has no title to show.
     pub fn open_pr(&self, tab: usize) -> Option<(u64, String)> {
         let a = self.tabs.get(tab)?.agent.as_ref()?;
-        a.prs.iter().rev().find_map(|(n, url)| {
+        a.own_prs().into_iter().rev().find_map(|(n, url)| {
             let info = self.panel.prs.get(url)?.as_ref()?;
             (!info.finished() && !info.title.is_empty()).then(|| (*n, info.title.clone()))
         })
     }
 
-    /// Outputs in scope, newest first, with the tab they came from.
+    /// Outputs in scope, newest first, with the tab they came from. A PR counts as opened when
+    /// its session opened it, or when that session doesn't say which ones it opened.
     pub fn outputs_in_scope(&self) -> Vec<(usize, Output)> {
         let active_group = self.tabs.get(self.active).map(|t| t.group.clone());
         let mut v: Vec<(usize, Output)> = Vec::new();
+        let mut at: HashMap<&str, usize> = HashMap::new();
         for (i, t) in self.tabs.iter().enumerate() {
             let in_scope = match self.panel.scope {
                 Scope::Tab => i == self.active,
@@ -290,9 +344,21 @@ impl Workspace {
             if !in_scope {
                 continue;
             }
-            for o in t.agent.iter().flat_map(|a| a.outputs.iter()) {
-                if !v.iter().any(|(_, x)| x.target == o.target) {
-                    v.push((i, o.clone()));
+            let Some(a) = t.agent.as_ref() else { continue };
+            let splits = a.outputs.iter().any(|o| o.opened);
+            for o in &a.outputs {
+                let opened = o.kind == Kind::Pr && (o.opened || !splits);
+                match at.get(o.target.as_str()) {
+                    // Mentioned in one tab, opened in another: it belongs to the one that opened it.
+                    Some(&ix) if opened && !v[ix].1.opened => {
+                        v[ix].0 = i;
+                        v[ix].1.opened = true;
+                    }
+                    Some(_) => {}
+                    None => {
+                        at.insert(&o.target, v.len());
+                        v.push((i, Output { opened, ..o.clone() }));
+                    }
                 }
             }
         }
@@ -300,76 +366,58 @@ impl Workspace {
         v
     }
 
-    /// Fetch PR state for PRs in view (the panel's scope, or the active tab for the session
-    /// strip) that we don't know yet or that went stale.
+    /// The PRs whose state is on screen, newest first: the session's own, and the ones it only
+    /// mentioned while their list shows.
+    fn prs_in_view(&self) -> Vec<String> {
+        let mentioned = self.pr_list().is_some_and(|l| l.shows_mentioned());
+        self.outputs_in_scope().into_iter().filter(|(_, o)| o.kind == Kind::Pr && (o.opened || mentioned)).map(|(_, o)| o.target).collect()
+    }
+
+    /// Ask GitHub about PRs in view (the panel's, or the active tab's for the session strip)
+    /// that we don't know yet or whose state went stale: one request at a time.
     pub fn refresh_prs(&mut self, cx: &mut Context<Self>) {
-        if self.panel.fake {
+        let now = Instant::now();
+        if self.panel.fake || self.panel.refreshing || !self.panel.inflight.is_empty() || self.panel.gh_down.is_some_and(|(_, at)| now < at) {
             return;
         }
-        let mut candidates: Vec<(usize, Output)> = if self.panel.open {
-            self.outputs_in_scope()
-        } else {
-            let active = self.active;
-            self.tabs
-                .get(active)
-                .and_then(|t| t.agent.as_ref())
-                .map(|a| a.outputs.iter().filter(|o| o.kind == Kind::Pr).map(|o| (active, o.clone())).collect())
-                .unwrap_or_default()
-        };
+        // This runs on every tick.
+        if self.panel.scanned.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
+            return;
+        }
+        self.panel.scanned = Some(now);
+        let own = |a: &t1k_agent::AgentState| a.own_prs().into_iter().rev().map(|(_, u)| u.clone()).collect::<Vec<_>>();
+        let mut urls = if self.panel.open { self.prs_in_view() } else { self.tabs.get(self.active).and_then(|t| t.agent.as_ref()).map(own).unwrap_or_default() };
         // ⌘P shows each tab's newest PR by title, so it needs every tab's, not just the active one's.
         if matches!(self.overlay, crate::overlay::Overlay::Switcher { .. }) {
-            for (i, t) in self.tabs.iter().enumerate() {
-                if let Some(o) = t.agent.iter().flat_map(|a| a.outputs.iter()).rev().find(|o| o.kind == Kind::Pr) {
-                    candidates.push((i, o.clone()));
-                }
-            }
+            urls.extend(self.tabs.iter().filter_map(|t| t.agent.as_ref()?.own_prs().last().map(|(_, u)| u.clone())));
         }
-        let stale: Vec<String> = candidates
-            .into_iter()
-            .filter(|(_, o)| o.kind == Kind::Pr)
-            .map(|(_, o)| o.target)
-            .filter(|u| !self.panel.inflight.contains(u))
-            .filter({
-                let mut seen = HashSet::new();
-                move |u| seen.insert(u.clone())
-            })
-            .filter(|u| match self.panel.prs.get(u) {
-                None => true,
-                Some(Some(info)) => info.fetched.elapsed() > PR_TTL,
-                // Failed lookups aren't retried until restart.
-                Some(None) => false,
-            })
-            .take(6)
-            .collect();
-        for url in stale {
-            self.panel.inflight.insert(url.clone());
-            let task = cx.background_spawn({
-                let url = url.clone();
-                async move { fetch_pr(&url) }
+        let size = if urls.iter().any(|u| self.panel.prs.contains_key(u)) { BATCH } else { FIRST_BATCH };
+        let mut seen = HashSet::new();
+        let stale: Vec<String> = urls.into_iter().filter(|u| self.panel.stale(u, now)).filter(|u| seen.insert(u.clone())).take(size).collect();
+        if stale.is_empty() {
+            return;
+        }
+        self.panel.inflight = stale.iter().cloned().collect();
+        let task = cx.background_spawn(async move { fetch_prs(&stale) });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.panel.inflight.clear();
+                ws.panel.scanned = None;
+                ws.panel.learn(res);
+                cx.notify();
             });
-            cx.spawn(async move |this, cx| {
-                let info = task.await;
-                let _ = this.update(cx, |ws, cx| {
-                    ws.panel.inflight.remove(&url);
-                    ws.panel.prs.insert(url, info);
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
+        })
+        .detach();
     }
-}
 
-impl Workspace {
-    /// The PR section's refresh button: every PR in view, fetched together (several gh calls
-    /// at once on one background job) and shown when all are back.
+    /// The PR section's refresh button: every PR in view that can still change, now.
     pub fn refresh_prs_now(&mut self, cx: &mut Context<Self>) {
         if self.panel.fake || self.panel.refreshing || self.panel.refreshed_at.is_some_and(|t| t.elapsed() < REFRESH_EVERY) {
             return;
         }
-        let mut urls: Vec<String> = self.outputs_in_scope().into_iter().filter(|(_, o)| o.kind == Kind::Pr).map(|(_, o)| o.target).collect();
-        urls.sort();
-        urls.dedup();
+        let merged = |u: &String| self.panel.prs.get(u).is_some_and(|p| p.as_ref().is_some_and(|p| p.state == "MERGED"));
+        let urls: Vec<String> = self.prs_in_view().into_iter().filter(|u| !merged(u)).collect();
         if urls.is_empty() {
             return;
         }
@@ -377,27 +425,22 @@ impl Workspace {
         self.panel.refreshed_at = Some(Instant::now());
         cx.notify();
         let task = cx.background_spawn(async move {
-            let mut out = Vec::new();
-            for chunk in urls.chunks(REFRESH_PARALLEL) {
-                let handles: Vec<_> = chunk.iter().map(|u| {
-                    let u = u.clone();
-                    std::thread::spawn(move || {
-                        let info = fetch_pr(&u);
-                        (u, info)
-                    })
-                }).collect();
-                out.extend(handles.into_iter().filter_map(|h| h.join().ok()));
+            let mut found = Vec::new();
+            for chunk in urls.chunks(BATCH) {
+                match fetch_prs(chunk) {
+                    Ok(f) => found.extend(f),
+                    // The next one would fail too; keep what came back.
+                    Err(e) => return (found, Some(e)),
+                }
             }
-            out
+            (found, None)
         });
         cx.spawn(async move |this, cx| {
-            let results = task.await;
+            let (found, err) = task.await;
             let _ = this.update(cx, |ws, cx| {
-                for (url, info) in results {
-                    // A failed lookup keeps what was known.
-                    if info.is_some() || !ws.panel.prs.contains_key(&url) {
-                        ws.panel.prs.insert(url, info);
-                    }
+                ws.panel.learn(Ok(found));
+                if let Some(e) = err {
+                    ws.panel.learn(Err(e));
                 }
                 ws.panel.refreshing = false;
                 ws.panel.refreshed_at = Some(Instant::now());
@@ -408,8 +451,91 @@ impl Workspace {
     }
 }
 
+impl PanelState {
+    /// Whether to ask GitHub about this PR (again).
+    fn stale(&self, url: &str, now: Instant) -> bool {
+        if self.misses.get(url).is_some_and(|(_, at)| now < *at) {
+            return false;
+        }
+        match self.prs.get(url).and_then(|p| p.as_ref()) {
+            None => true,
+            Some(p) if p.state == "MERGED" => false,
+            Some(p) => now.duration_since(p.fetched) > if p.finished() { CLOSED_TTL } else { PR_TTL },
+        }
+    }
+
+    /// Take in a request's answer. A PR GitHub didn't return keeps what was known and is asked
+    /// for again later; a request that failed pauses all of them.
+    fn learn(&mut self, res: Result<Found, String>) {
+        let now = Instant::now();
+        let found = match res {
+            Ok(f) => f,
+            Err(e) => {
+                let n = self.gh_down.map_or(0, |(n, _)| n) + 1;
+                log::warn!("PR status: {}", e.lines().next().unwrap_or("gh gave no answer"));
+                self.gh_down = Some((n, now + backoff(n, Duration::from_secs(60), Duration::from_secs(15 * 60))));
+                return;
+            }
+        };
+        self.gh_down = None;
+        for (url, info) in found {
+            if info.is_some() {
+                self.misses.remove(&url);
+                self.prs.insert(url, info);
+            } else {
+                let n = self.misses.get(&url).map_or(0, |(n, _)| *n) + 1;
+                self.misses.insert(url.clone(), (n, now + backoff(n, PR_TTL, Duration::from_secs(3600))));
+                self.prs.entry(url).or_insert(None);
+            }
+        }
+    }
+
+    /// What GitHub said about a PR, if it has.
+    pub fn pr(&self, url: &str) -> Option<&PrInfo> {
+        self.prs.get(url)?.as_ref()
+    }
+
+    /// Why a PR has no state yet, in a few words.
+    pub fn unknown(&self, url: &str) -> &'static str {
+        if self.inflight.contains(url) || self.refreshing {
+            "checking…"
+        } else if self.gh_down.is_some() || self.misses.contains_key(url) {
+            "couldn’t check"
+        } else {
+            "not checked yet"
+        }
+    }
+
+    /// When the PRs that can still change were last checked, for the PR heading.
+    pub fn checked(&self, urls: &mut dyn Iterator<Item = &str>) -> String {
+        if self.refreshing {
+            return "refreshing…".into();
+        }
+        let (mut any, mut unknown, mut oldest) = (false, false, None::<Instant>);
+        for u in urls {
+            match self.pr(u) {
+                Some(p) => {
+                    any = true;
+                    if !p.finished() {
+                        oldest = Some(oldest.map_or(p.fetched, |t| t.min(p.fetched)));
+                    }
+                }
+                None => unknown = true,
+            }
+        }
+        match oldest {
+            Some(t) if t.elapsed().as_secs() < 60 => "just now".into(),
+            Some(t) => format!("{} ago", crate::usage::span(t.elapsed().as_secs() as i64)),
+            None if self.gh_down.is_some() && unknown => "couldn’t check".into(),
+            None if !any && unknown => "not checked yet".into(),
+            // Only merged and closed ones: nothing left to check.
+            None => String::new(),
+        }
+    }
+}
+
 /// Short text that identifies an output in terminal output: what Claude most likely printed.
-fn needle(o: &Output) -> String {
+pub fn needle(o: &Output) -> String {
     let path = o.target.split(['?', '#']).next().unwrap_or(&o.target);
     match o.kind {
         // ".../pull/12" matches full URLs; Claude often prints just the URL.
@@ -419,7 +545,7 @@ fn needle(o: &Output) -> String {
     }
 }
 
-fn age(t: SystemTime) -> String {
+pub fn age(t: SystemTime) -> String {
     let s = t.elapsed().map(|d| d.as_secs()).unwrap_or(0);
     match s {
         0..=59 => "now".into(),
@@ -667,6 +793,21 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .into_any_element();
     }
 
+    if let Some(l) = ws.pr_list() {
+        return div()
+            .id("outputs-panel")
+            .relative()
+            .w(px(ws.panel.width()))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(ui.bg_sidebar.opacity(ws.config.window.alpha()))
+            .child(crate::pr_list::render(ws, l, &all, cx))
+            .child(edge(ws, cx))
+            .into_any_element();
+    }
+
     let filter = ws.panel.filter;
     // The open header menu, under the header on the right.
     let menu = ws.panel.menu.filter(|_| !on_context).map(|which| {
@@ -764,6 +905,11 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         if in_section.is_empty() {
             continue;
         }
+        // Canvas v3-bl: the PRs the session opened; the ones it only mentioned are behind a line.
+        let is_pr = label == "PULL REQUESTS";
+        let all_prs = in_section.len();
+        let in_section: Vec<Item> = in_section.into_iter().filter(|x| !is_pr || x.1.opened).collect();
+        let mentioned = all_prs - in_section.len();
         // Canvas v3-at A: files gone from disk (temp handover notes) leave the list and its
         // count, behind a quiet "N deleted" row at the end.
         let (in_section, deleted): (Vec<Item>, Vec<Item>) =
@@ -781,30 +927,39 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             }
             main
         };
-        // The newest few per section, then "+N more". Open PRs always show, first; merged and
-        // closed ones fill the slots left. One past the limit shows (a "+1" row saves nothing).
+        // The newest few per section, then "+N more". Open PRs always show, first; merged,
+        // closed and unchecked ones fill the slots left. One past the limit shows (a "+1" row
+        // saves nothing).
         let limit = ws.config.interface.outputs_section_limit.max(1);
-        let expanded = ws.panel.expanded.contains(label);
-        let is_finished = |o: &Output| o.kind == Kind::Pr && ws.panel.prs.get(&o.target).is_some_and(|p| p.as_ref().is_some_and(|p| p.finished()));
-        // For the PR heading: the oldest status fetch among them.
-        let oldest_fetch = in_section.iter().filter_map(|x| ws.panel.prs.get(&x.1.target).and_then(|i| i.as_ref()).map(|i| i.fetched)).min();
-        let (pinned, rest): (Vec<_>, Vec<_>) = in_section.into_iter().partition(|x| x.1.kind == Kind::Pr && !is_finished(&x.1));
+        let expanded = !is_pr && ws.panel.expanded.contains(label);
+        let is_open = |o: &Output| o.kind == Kind::Pr && ws.panel.pr(&o.target).is_some_and(|p| !p.finished());
+        let checked = if is_pr { ws.panel.checked(&mut in_section.iter().map(|x| x.1.target.as_str())) } else { String::new() };
+        let (pinned, mut rest): (Vec<_>, Vec<_>) = in_section.into_iter().partition(|x| is_open(&x.1));
+        if is_pr {
+            // Latest merged or closed first; unchecked ones by when they came up.
+            rest.sort_by_key(|x: &Item| std::cmp::Reverse(ws.panel.pr(&x.1.target).and_then(|p| p.ended).unwrap_or(x.1.at)));
+        }
         // Folded (canvas v3-bd): the heading alone; PRs say how many are open and done.
         let folded = ws.panel.folded.contains(label);
-        let pr_summary = (folded && label == "PULL REQUESTS").then(|| match (pinned.len(), rest.len()) {
-            (o, 0) => format!("{o} open"),
-            (0, m) => format!("{m} merged"),
-            (o, m) => format!("{o} open · {m} merged"),
+        let pr_summary = (folded && is_pr).then(|| {
+            let done = rest.iter().filter(|x| ws.panel.pr(&x.1.target).is_some()).count();
+            match (pinned.len(), done) {
+                (0, 0) => checked.clone(),
+                (o, 0) => format!("{o} open"),
+                (0, m) => format!("{m} merged"),
+                (o, m) => format!("{o} open · {m} merged"),
+            }
         });
         let room = limit.saturating_sub(pinned.len());
-        let folds = rest.len() > room + 1;
+        // With a line below anyway (the mentioned ones), the one past the limit goes there too.
+        let folds = rest.len() > room + usize::from(mentioned == 0);
         let hidden = if folds && !expanded { rest.len() - room } else { 0 };
         let shown = rest.len() - hidden;
         let mut rows: Vec<Row> = pinned.into_iter().chain(rest.into_iter().take(shown)).map(|x| Row::Out(x, false)).collect();
-        let fold = folds.then(|| {
-            let more = if label == "PULL REQUESTS" { format!("{hidden} merged or closed") } else { format!("{hidden} more") };
-            (expanded, if expanded { "Show fewer".to_string() } else { more })
-        });
+        if is_pr && (hidden > 0 || mentioned > 0) {
+            rows.push(Row::AllPrs(if mentioned > 0 { format!("See all, and {mentioned} mentioned") } else { format!("See all {total}") }));
+        }
+        let fold = (folds && !is_pr).then(|| (expanded, if expanded { "Show fewer".to_string() } else { format!("{hidden} more") }));
         let del = (!deleted.is_empty()).then_some((deleted.len(), ws.panel.show_deleted));
         // "N more" and "N deleted" share one quiet line (canvas v3-bg A).
         match (fold, del) {
@@ -825,16 +980,10 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         let at_cursor = ws.panel.cursor == Some(label);
         let first_section = hue_n == 1;
         // PRs: when their status was fetched, and a refresh for all of them.
-        let pr_head = (label == "PULL REQUESTS").then(|| {
-            let oldest = oldest_fetch;
+        let pr_head = is_pr.then(|| {
             let refreshing = ws.panel.refreshing;
             let waiting = ws.panel.refreshed_at.is_some_and(|t| t.elapsed() < REFRESH_EVERY);
-            let when = if let Some(s) = pr_summary.clone() { s } else { match (refreshing, oldest) {
-                (true, _) => "refreshing…".to_string(),
-                (_, Some(t)) if t.elapsed().as_secs() < 60 => "just now".to_string(),
-                (_, Some(t)) => format!("{} ago", crate::usage::span(t.elapsed().as_secs() as i64)),
-                (_, None) => "not fetched yet".to_string(),
-            } };
+            let when = pr_summary.clone().unwrap_or_else(|| checked.clone());
             div()
                 .flex_1()
                 .flex()
@@ -924,6 +1073,14 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         for row in rows {
             let (x, gone) = match row {
                 Row::Out(x, gone) => (x, gone),
+                Row::AllPrs(text) => {
+                    list = list.child(fold_row(ui, k, "all-prs".into(), text, false).on_click(cx.listener(|this, _, window, cx| {
+                        // Focus goes to the list's search, not back to the terminal.
+                        cx.stop_propagation();
+                        this.open_pr_list(window, cx);
+                    })));
+                    continue;
+                }
                 Row::Fold { open, text } => {
                     list = list.child(fold_row(ui, k, SharedString::from(format!("fold-{label}")), text, open).on_click(cx.listener(move |this, _, _, cx| {
                         if !this.panel.expanded.remove(label) {
@@ -1054,16 +1211,25 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             ),
                     )
             };
-            if o.kind == Kind::Pr && is_finished(o) {
-                // Canvas v3-at A: merged and closed PRs are history, one quiet line each.
+            if o.kind == Kind::Pr && !is_open(o) {
+                // Canvas v3-at A: merged and closed PRs are history, one quiet line each. So is
+                // one with no answer from GitHub yet: it isn't known to need anything.
                 let pr = ws.panel.prs.get(&o.target).cloned().flatten();
                 let merged = pr.as_ref().is_some_and(|p| p.state == "MERGED");
                 let title = pr.as_ref().map(|p| p.title.clone()).unwrap_or_default();
-                let when = match pr.as_ref().and_then(|p| p.ended) {
-                    Some(t) => format!("{} {}", if merged { "merged" } else { "closed" }, ago(t)),
-                    None => age(o.at),
+                let when = match (&pr, pr.as_ref().and_then(|p| p.ended)) {
+                    (None, _) => ws.panel.unknown(&o.target).to_string(),
+                    (_, Some(t)) => format!("{} {}", if merged { "merged" } else { "closed" }, ago(t)),
+                    _ => age(o.at),
                 };
-                let num = format!("#{}", o.label.rsplit('#').next().unwrap_or(&o.label));
+                let (mark, mark_color) = match &pr {
+                    None => ("pr-open", ui.text_disabled),
+                    Some(_) if merged => ("merge", crate::github::merged()),
+                    Some(_) => ("pr-closed", crate::github::closed()),
+                };
+                // Which tab it came from, when the panel shows more than one.
+                let from = if scope == Scope::Tab { String::new() } else { format!(" \u{b7} {tab_title}") };
+                let sub = if title.is_empty() { format!("{when}{from}") } else { format!("{} \u{b7} {when}{from}", o.label) };
                 list = list.child(
                     div()
                         .id(row_id.clone())
@@ -1079,7 +1245,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .hover(move |d| d.bg(ui.bg_hover))
                         .on_click(open)
                         // The state's color stays (open, merged, closed at a glance).
-                        .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().child(crate::icons::artifact(if merged { "merge" } else { "pr-closed" }, if merged { crate::github::merged() } else { crate::github::closed() }, 16.)))
+                        .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().child(crate::icons::artifact(mark, mark_color, 16.)))
                         .child(
                             div()
                                 .flex_1()
@@ -1087,35 +1253,22 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.))
-                                .child(div().truncate().text_size(px(12.5 * k)).text_color(ui.text_primary).child(if title.is_empty() { num.clone() } else { title }))
-                                .child(div().truncate().text_size(px(11.5 * k)).text_color(ui.text_tertiary).child(format!("{num} \u{b7} {when}"))),
+                                .child(div().truncate().text_size(px(12.5 * k)).text_color(ui.text_primary).child(if title.is_empty() { o.label.clone() } else { title }))
+                                .child(div().truncate().text_size(px(11.5 * k)).text_color(ui.text_tertiary).child(sub)),
                         )
                         .child(hover_buttons.absolute().right(px(6.)).top_0().bottom_0().items_center().pl(px(8.)).bg(ui.bg_hover)),
                 );
                 continue;
             }
             if o.kind == Kind::Pr {
-                // PR card (v3-aj A): number, state and age; title; checks · review; where it
-                // came from. Until gh answers (or without gh) it's the number and the tab.
-                let pr = ws.panel.prs.get(&o.target).cloned().flatten();
-                let (state, state_color) = match pr.as_ref() {
-                    Some(p) => crate::github::pr_state(&p.state, p.draft),
-                    None => ("…", ui.text_disabled),
-                };
-                let finished = pr.as_ref().is_some_and(|p| p.finished());
-                let ink = if finished { ui.text_secondary } else { ui.text_primary };
-                let title = pr.as_ref().map(|p| p.title.clone()).filter(|t| !t.is_empty());
-                let status = pr.as_ref().filter(|_| !finished).and_then(|p| status_line(ui, p, ws.started));
-                let from = match pr.as_ref().filter(|_| finished) {
-                    Some(p) => {
-                        let verb = if p.state == "MERGED" { "merged" } else { "closed" };
-                        match p.ended {
-                            Some(t) => format!("from {tab_title} · {verb} {}", ago(t)),
-                            None => format!("from {tab_title} · {}", age(o.at)),
-                        }
-                    }
-                    None => format!("from {tab_title}"),
-                };
+                // PR card (v3-aj A), for open ones: number, state and age; title; checks ·
+                // review; the tab it came from when the panel shows more than one.
+                let Some(p) = ws.panel.pr(&o.target).cloned() else { continue };
+                let (state, state_color) = crate::github::pr_state(&p.state, p.draft);
+                let ink = ui.text_primary;
+                let title = Some(p.title.clone()).filter(|t| !t.is_empty());
+                let status = status_line(ui, &p, ws.started);
+                let from = (scope != Scope::Tab).then(|| format!("from {tab_title}"));
                 let rid = row_id.clone();
                 list = list.child(
                     div()
@@ -1129,7 +1282,6 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .bg(ui.bg_raised)
                         .border_1()
                         .border_color(ui.border)
-                        .when(finished, |d| d.opacity(0.8))
                         .flex()
                         .flex_col()
                         .gap(px(4.))
@@ -1146,15 +1298,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                                 .gap(px(8.))
                                 // GitHub's mark in its state's color, so open / merged / closed
                                 // read at a glance.
-                                .child(crate::icons::artifact(
-                                    match pr.as_ref().map(|p| p.state.as_str()) {
-                                        Some("MERGED") => "merge",
-                                        Some("CLOSED") => "pr-closed",
-                                        _ => "pr-open",
-                                    },
-                                    state_color,
-                                    15.,
-                                ))
+                                .child(crate::icons::artifact("pr-open", state_color, 15.))
                                 .child(div().flex_none().text_size(px(12.5 * k)).font_family("JetBrains Mono").font_weight(FontWeight::SEMIBOLD).text_color(ink).child(o.label.clone()))
                                 .child(state_pill(state, state_color))
                                 .child(div().flex_1())
@@ -1172,7 +1316,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                                 .child(t)
                         }))
                         .children(status.map(|s| s.text_size(px(12. * k)).line_height(px(18. * k))))
-                        .child(div().truncate().text_size(px(11.5 * k)).text_color(ui.text_tertiary).child(from)),
+                        .children(from.map(|f| div().truncate().text_size(px(11.5 * k)).text_color(ui.text_tertiary).child(f))),
                 );
                 continue;
             }
@@ -1486,7 +1630,7 @@ mod tests {
     use super::*;
 
     fn pr(json: &str) -> PrInfo {
-        parse_pr(json.as_bytes()).expect("parses")
+        parse_pr(&serde_json::from_str(json).unwrap()).expect("parses")
     }
 
     #[test]
@@ -1494,16 +1638,15 @@ mod tests {
         let p = pr(r#"{
             "state": "OPEN", "isDraft": false, "title": "  Score coding outcomes per turn ",
             "reviewDecision": "APPROVED",
-            "statusCheckRollup": [
-                {"__typename": "CheckRun", "conclusion": "SUCCESS", "status": "COMPLETED"},
-                {"__typename": "CheckRun", "conclusion": "", "status": "IN_PROGRESS"},
-                {"__typename": "StatusContext", "state": "FAILURE"}
-            ],
-            "latestReviews": [
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {
+                "checkRunCountsByState": [{"state": "SUCCESS", "count": 1}, {"state": "IN_PROGRESS", "count": 1}, {"state": "FAILURE", "count": 0}],
+                "statusContextCountsByState": [{"state": "FAILURE", "count": 1}]
+            }}}}]},
+            "latestReviews": {"nodes": [
                 {"author": {"login": "ana"}, "state": "APPROVED"},
                 {"author": {"login": "bo"}, "state": "COMMENTED"},
                 {"author": {"login": "cy"}, "state": "CHANGES_REQUESTED"}
-            ]
+            ]}
         }"#);
         assert_eq!(p.title, "Score coding outcomes per turn");
         assert_eq!(p.checks, (1, 1, 1));
@@ -1516,12 +1659,13 @@ mod tests {
 
     #[test]
     fn missing_fields_are_empty() {
-        let p = pr(r#"{"state": "OPEN", "isDraft": true, "reviewDecision": null, "latestReviews": [], "statusCheckRollup": []}"#);
+        let p = pr(r#"{"state": "OPEN", "isDraft": true, "reviewDecision": null, "latestReviews": {"nodes": []}, "commits": {"nodes": [{"commit": {"statusCheckRollup": null}}]}}"#);
         assert!(p.draft);
         assert_eq!(p.title, "");
         assert_eq!(p.ci(), Checks::None);
         assert_eq!(p.review(), Review::None);
-        assert!(parse_pr(b"not json").is_none());
+        assert!(parse_pr(&serde_json::Value::Null).is_none());
+        assert!(parse_pr(&serde_json::json!({})).is_none());
     }
 
     #[test]
@@ -1540,8 +1684,56 @@ mod tests {
         assert_eq!(with("CHANGES_REQUESTED", &["bo"], &["ana"]).review(), Review::Changes("Changes requested by ana".into()));
         assert_eq!(with("REVIEW_REQUIRED", &[], &[]).review(), Review::Needed);
         // Only comments: no state to show.
-        let commented = pr(r#"{"state": "OPEN", "reviewDecision": "", "latestReviews": [{"author": {"login": "bo"}, "state": "COMMENTED"}]}"#);
+        let commented = pr(r#"{"state": "OPEN", "reviewDecision": "", "latestReviews": {"nodes": [{"author": {"login": "bo"}, "state": "COMMENTED"}]}}"#);
         assert_eq!(commented.review(), Review::None);
+    }
+
+    #[test]
+    fn a_batch_keeps_what_it_got() {
+        let urls: Vec<String> = (1..=2).map(|n| format!("https://github.com/a/b/pull/{n}")).collect();
+        let q = batch_query(2);
+        assert!(q.starts_with("query($u0:URI!,$u1:URI!){p0:resource(url:$u0){...F} p1:resource(url:$u1){...F}}"), "{q}");
+        assert_eq!(q.matches('{').count(), q.matches('}').count());
+        // One PR we can't see: GitHub answers null for it, with an error beside the data.
+        let found = parse_batch(br#"{"data":{"p0":{"state":"OPEN","title":"A"},"p1":null},"errors":[{"type":"FORBIDDEN"}]}"#, &urls).unwrap();
+        assert_eq!(found[0].1.as_ref().unwrap().title, "A");
+        assert!(found[1].1.is_none());
+        // Rate limited, or no answer: not a word about the PRs.
+        assert!(parse_batch(br#"{"errors":[{"type":"RATE_LIMITED"}]}"#, &urls).is_none());
+        assert!(parse_batch(b"", &urls).is_none());
+
+        let mut p = PanelState::default();
+        let now = Instant::now();
+        p.learn(Ok(found));
+        assert!(!p.stale(&urls[0], now), "just fetched");
+        assert!(p.stale(&urls[0], now + PR_TTL * 2));
+        assert!(!p.stale(&urls[1], now), "a miss waits");
+        assert!(p.stale(&urls[1], now + PR_TTL * 2), "then is asked for again");
+        p.prs.get_mut(&urls[0]).unwrap().as_mut().unwrap().state = "MERGED".into();
+        assert!(!p.stale(&urls[0], now + CLOSED_TTL * 100), "merged is final");
+        // A failed request pauses everything and forgets nothing.
+        p.learn(Err("offline".into()));
+        p.learn(Err("offline".into()));
+        assert_eq!(p.gh_down.unwrap().0, 2);
+        assert!(p.pr(&urls[0]).is_some());
+        p.learn(Ok(vec![]));
+        assert!(p.gh_down.is_none());
+    }
+
+    /// Asks GitHub, through a signed-in gh: `cargo test -p t1k-app live_batch -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_batch() {
+        let urls: Vec<String> = ["cli/cli/pull/1", "cli/cli/pull/15412", "cli/no-such-repo/pull/1"].map(|p| format!("https://github.com/{p}")).to_vec();
+        let found = fetch_prs(&urls).expect("gh answers");
+        assert!(found[..2].iter().all(|(_, p)| p.as_ref().is_some_and(|p| !p.title.is_empty())), "{found:?}");
+        assert!(found[2].1.is_none());
+    }
+
+    #[test]
+    fn backoff_doubles_to_a_cap() {
+        let s = Duration::from_secs;
+        assert_eq!([1, 2, 3, 40].map(|n| backoff(n, s(60), s(900))), [s(60), s(120), s(240), s(900)]);
     }
 
     #[test]
@@ -1566,6 +1758,8 @@ type Item<'a> = &'a &'a (usize, Output);
 enum Row<'a> {
     Out(Item<'a>, bool),
     Fold { open: bool, text: String },
+    /// The PR section's last line: opens the list of all of them.
+    AllPrs(String),
     Deleted { n: usize, open: bool },
     Both { open: bool, text: String, n: usize, dopen: bool },
 }

@@ -27,6 +27,7 @@ mod links;
 mod markdown;
 mod menus;
 mod outputs_panel;
+mod pr_list;
 mod overlay;
 mod overview;
 mod palette;

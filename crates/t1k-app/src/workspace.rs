@@ -768,6 +768,9 @@ impl Workspace {
         // Leaving the outputs panel drops its heading cursor.
         cx.on_focus_out(&this.panel_focus, window, |ws, _, _, cx| {
             ws.panel.cursor = None;
+            if let Some(l) = ws.panel.list.as_mut() {
+                l.typing = false;
+            }
             cx.notify();
         })
         .detach();
@@ -998,7 +1001,7 @@ impl Workspace {
                 for (n, state, draft, title, checks, decision, approvers, changes, ended, ago) in fakes {
                     let url = format!("https://github.com/erango/t1k/pull/{n}");
                     a.prs.push((n, url.clone()));
-                    a.outputs.push(t1k_agent::outputs::Output { kind: t1k_agent::outputs::Kind::Pr, target: url.clone(), label: format!("t1k#{n}"), at: mins(ago), icon: None, detail: None });
+                    a.outputs.push(t1k_agent::outputs::Output { kind: t1k_agent::outputs::Kind::Pr, target: url.clone(), label: format!("t1k#{n}"), at: mins(ago), icon: None, detail: None, opened: false });
                     let info = crate::outputs_panel::PrInfo {
                         state: state.into(),
                         draft,
@@ -1012,11 +1015,49 @@ impl Workspace {
                     };
                     this.panel.prs.insert(url, Some(info));
                 }
-                // One gh hasn't answered for yet: today's look.
-                if which != "done" {
+                // many, list, mentioned, find: opened ones among hundreds only mentioned (canvas v3-bl).
+                let many = matches!(which.as_str(), "many" | "list" | "mentioned" | "find");
+                if many {
+                    for o in a.outputs.iter_mut().filter(|o| o.kind == t1k_agent::outputs::Kind::Pr) {
+                        o.opened = true;
+                    }
+                    for i in 0..400u64 {
+                        let repo = ["storefront", "payments-api", "ui-modules", "mobile-app", "orders-core"][i as usize % 5];
+                        let n = 3000 - i;
+                        let url = format!("https://github.com/acme/{repo}/pull/{n}");
+                        a.prs.insert(0, (n, url.clone()));
+                        a.outputs.push(t1k_agent::outputs::Output { kind: t1k_agent::outputs::Kind::Pr, target: url.clone(), label: format!("{repo}#{n}"), at: mins(5000 + i * 60), icon: None, detail: None, opened: false });
+                        if i % 9 != 0 {
+                            let info = crate::outputs_panel::PrInfo {
+                                state: if i % 20 == 1 { "OPEN" } else { "MERGED" }.into(),
+                                draft: false,
+                                title: ["Flag cleanup, part 2", "Typed flag names", "Dark mode for the report page", "Retry failed webhooks with backoff"][i as usize % 4].into(),
+                                checks: (3, 0, 0),
+                                decision: String::new(),
+                                approvers: vec![],
+                                changes: vec![],
+                                ended: (i % 20 != 1).then(|| mins(5000 + i * 60)),
+                                fetched: Instant::now(),
+                            };
+                            this.panel.prs.insert(url, Some(info));
+                        }
+                    }
+                    if which != "many" {
+                        this.panel.list = Some(crate::pr_list::PrList {
+                            query: if which == "find" { "flag" } else { "" }.into(),
+                            mentioned: which == "mentioned",
+                            tab: t.id.clone(),
+                            typing: which == "find",
+                            folded: Default::default(),
+                            scroll: gpui::UniformListScrollHandle::new(),
+                        });
+                    }
+                }
+                // One gh hasn't answered for yet.
+                if which != "done" && !many {
                     let url = "https://github.com/erango/t1k/pull/2520".to_string();
                     a.prs.insert(0, (2520, url.clone()));
-                    a.outputs.push(t1k_agent::outputs::Output { kind: t1k_agent::outputs::Kind::Pr, target: url, label: "t1k#2520".into(), at: mins(1), icon: None, detail: None });
+                    a.outputs.push(t1k_agent::outputs::Output { kind: t1k_agent::outputs::Kind::Pr, target: url, label: "t1k#2520".into(), at: mins(1), icon: None, detail: None, opened: false });
                 }
             }
         }
@@ -3368,6 +3409,7 @@ impl Workspace {
 
     pub fn toggle_outputs(&mut self, cx: &mut Context<Self>) {
         self.panel.open = !self.panel.open;
+        self.panel.list = None;
         self.refresh_prs(cx);
         self.save();
         cx.notify();

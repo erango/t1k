@@ -1,5 +1,6 @@
 //! Per-tab agent state: status machine plus the "agent card" fields (goal, now, recap, links).
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
@@ -221,11 +222,19 @@ impl AgentState {
     fn add_output_at(&mut self, kind: Kind, target: String, label: String, at: SystemTime) {
         // Mentioned again: it moves to newest, keeping what a publish call said about it.
         let old = self.outputs.iter().position(|o| o.target == target).map(|i| self.outputs.remove(i));
+        let opened = old.as_ref().is_some_and(|o| o.opened);
         let (label, icon, detail) = match old {
             Some(o) if o.icon.is_some() => (o.label, o.icon, o.detail),
             _ => (label, None, None),
         };
-        self.outputs.push(Output { kind, target, label, at, icon, detail });
+        self.outputs.push(Output { kind, target, label, at, icon, detail, opened });
+    }
+
+    /// The session's own PRs: the ones it opened, or all of them when none is known to be
+    /// (only Claude Code says which PRs it opened).
+    pub fn own_prs(&self) -> Vec<&(u64, String)> {
+        let opened: HashSet<&str> = self.outputs.iter().filter(|o| o.opened).map(|o| o.target.as_str()).collect();
+        self.prs.iter().filter(|(_, u)| opened.is_empty() || opened.contains(u.as_str())).collect()
     }
 
     /// An Artifact publish call's result named its page: give that output a title, an icon
@@ -495,7 +504,9 @@ impl AgentState {
         }
         self.stamp = None;
         self.artifact_calls = calls;
-        for o in newer {
+        let opened: HashSet<String> = self.outputs.iter().filter(|o| o.opened).map(|o| o.target.clone()).collect();
+        for mut o in newer {
+            o.opened |= opened.contains(&o.target);
             self.outputs.retain(|x| x.target != o.target);
             self.outputs.push(o);
         }
@@ -528,6 +539,10 @@ impl AgentState {
             }
             Entry::PrLink { url, number } => {
                 self.add_url(&url);
+                let url = classify(&url).map(|(_, canon, _)| canon).unwrap_or(url);
+                if let Some(o) = self.outputs.iter_mut().find(|o| o.kind == Kind::Pr && o.target == url) {
+                    o.opened = true;
+                }
                 if !self.prs.iter().any(|(_, u)| *u == url) {
                     self.prs.push((number, url));
                 }
@@ -678,6 +693,22 @@ mod tests {
         let link = a.outputs.iter().find(|o| o.target.ends_with("LINK99")).unwrap();
         assert_eq!((link.label.as_str(), link.icon.as_deref()), ("Artifact", None));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn opened_prs_are_told_from_mentioned_ones() {
+        let url = |n: u64| format!("https://github.com/a/b/pull/{n}");
+        let mut a = AgentState::new("s".into());
+        a.apply_entry(Entry::Url(url(1)));
+        a.apply_entry(Entry::Url(url(2)));
+        assert_eq!(a.own_prs().len(), 2, "nothing says which it opened: all are its own");
+        a.apply_entry(Entry::PrLink { url: url(2), number: 2 });
+        // Mentioned again later: still the one it opened.
+        a.apply_entry(Entry::Url(url(2) + "/files"));
+        assert_eq!(a.own_prs(), [&(2, url(2))]);
+        // Opened in the older part of the transcript, mentioned in the newer.
+        a.merge_history(vec![Entry::PrLink { url: url(1), number: 1 }]);
+        assert_eq!(a.own_prs().len(), 2);
     }
 
     #[test]

@@ -238,7 +238,7 @@ pub fn populate(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Worksp
 /// PRs, artifacts, tickets and edited files for a demo session, with made-up gh answers.
 fn outputs(a: &mut AgentState, repo: &str, i: usize, prs: &mut std::collections::HashMap<String, Option<PrInfo>>) {
     let mut out = |kind, target: String, label: String, mins: u64, icon: Option<&str>, detail: Option<&str>| {
-        a.outputs.push(Output { kind, target, label, at: ago_sys(mins * 60), icon: icon.map(Into::into), detail: detail.map(Into::into) });
+        a.outputs.push(Output { kind, target, label, at: ago_sys(mins * 60), icon: icon.map(Into::into), detail: detail.map(Into::into), opened: false });
     };
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     // (number, title, checks passed/failed/pending, review, approvers, changes requested, state, minutes ago)
