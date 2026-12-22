@@ -85,6 +85,17 @@ pub fn prune_recent(v: &mut Vec<Recent>, now: u64) {
     });
 }
 
+/// How many visited tabs ⌘[ remembers.
+pub const NAV_LIMIT: usize = 100;
+
+/// Visited tabs worth keeping across a restart: the ones still open, without repeats in a
+/// row, the latest `NAV_LIMIT`.
+pub fn nav_trail(visited: &[String], open: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut v: Vec<String> = visited.iter().filter(|id| open(id)).cloned().collect();
+    v.dedup();
+    v.split_off(v.len().saturating_sub(NAV_LIMIT))
+}
+
 /// Window frame from the last run, in screen points.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct SavedWindow {
@@ -124,6 +135,12 @@ pub struct Session {
     pub setup_step: Option<u8>,
     #[serde(default)]
     pub active: usize,
+    /// Tabs visited before this one and, after going back, the ones ahead (⌘[ / ⌘]): tab ids,
+    /// the next to go to last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nav_back: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nav_forward: Vec<String>,
     #[serde(default)]
     pub collapsed: Vec<PathBuf>,
     #[serde(default)]
@@ -292,6 +309,18 @@ mod recent_tests {
         assert_eq!(v.iter().filter(|x| x.group == PathBuf::from("/a")).count(), 6);
         assert!(!v.iter().any(|x| x.session_id == "old"));
         assert_eq!(v.iter().filter(|x| x.session_id == "s0").count(), 1);
+    }
+
+    #[test]
+    fn nav_trail_keeps_the_latest_open_tabs() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(nav_trail(&ids(&["a", "closed", "a", "b", "a"]), |id| id != "closed"), ids(&["a", "b", "a"]));
+        let long: Vec<String> = (0..250).map(|n| n.to_string()).collect();
+        let kept = nav_trail(&long, |_| true);
+        assert_eq!((kept.len(), kept.last().unwrap().as_str()), (NAV_LIMIT, "249"));
+        // Sessions from before this was saved.
+        let s: Session = serde_json::from_str(r#"{"tabs":[]}"#).unwrap();
+        assert!(s.nav_back.is_empty() && s.nav_forward.is_empty());
     }
 
     #[test]

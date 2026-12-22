@@ -868,9 +868,9 @@ impl Workspace {
             }
             let active = saved.active.min(this.tabs.len() - 1);
             this.activate(active, window, cx);
-            // Restoring opened every tab; that isn't history.
-            this.back.clear();
-            this.forward.clear();
+            // Restoring opened every tab; that isn't history. What you visited before the quit is.
+            this.back = session::nav_trail(&saved.nav_back, |id| this.owns_tab(id));
+            this.forward = session::nav_trail(&saved.nav_forward, |id| this.owns_tab(id));
             this.start_restore(std::mem::take(&mut resuming), std::mem::take(&mut failed), cx);
         }
         if first_launch && !demo {
@@ -1557,7 +1557,7 @@ impl Workspace {
                 if self.back.last() != Some(&cur) {
                     self.back.push(cur);
                 }
-                if self.back.len() > 100 {
+                if self.back.len() > session::NAV_LIMIT {
                     self.back.remove(0);
                 }
                 self.forward.clear();
@@ -3002,6 +3002,8 @@ impl Workspace {
                 }
             }).collect(),
             active: self.visual_order().iter().position(|&i| i == self.active).unwrap_or(0),
+            nav_back: session::nav_trail(&self.back, |id| self.owns_tab(id)),
+            nav_forward: session::nav_trail(&self.forward, |id| self.owns_tab(id)),
             collapsed: self.collapsed.iter().cloned().collect(),
             group_names: self.group_names.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             sidebar_open: Some(self.sidebar_open),

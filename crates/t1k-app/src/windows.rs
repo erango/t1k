@@ -440,6 +440,8 @@ impl Workspace {
         let mut s = self.session();
         s.tabs.clear();
         s.active = 0;
+        s.nav_back.clear();
+        s.nav_forward.clear();
         s.recent.clear();
         s.window = None;
         s.windows.clear();
