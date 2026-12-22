@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.40</title>
+      <pubDate>Tue, 22 Dec 2026 19:39:57 +0200</pubDate>
+      <sparkle:version>0.1.40</sparkle:version>
+      <sparkle:shortVersionString>0.1.40</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.40</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>Fixed T1K using a lot of CPU nonstop (about half a core) when an agent&#x27;s screen left blank rows under the cursor, for example after Claude Code&#x27;s input area shrank</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.40/T1K-0.1.40.zip" type="application/octet-stream" sparkle:edSignature="sW57vM6XcUndLkbXVSR3p0Ov3w4BLNvWz912wYAgrJ00kvG0P2kGborv5UCLNfx4FlhftCilkBPgmQENvh67Cg==" length="13907442" />
+    </item>
+    <item>
       <title>T1K 0.1.39</title>
       <pubDate>Tue, 22 Dec 2026 16:24:54 +0200</pubDate>
       <sparkle:version>0.1.39</sparkle:version>
