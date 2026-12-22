@@ -1667,24 +1667,36 @@ fn build_frame(view: &TerminalView, focused: bool) -> Frame {
     // under the same lock, so the terminal's real scroll position never changes).
     // Scrolled back, the shift already shows the hidden rows' worth of extra history, so the
     // last steps up to the very top would move nothing: stop there instead.
-    if view.terminal.bottom_gravity {
-        use alacritty_terminal::grid::Dimensions;
-        let top = term.grid().history_size() - crate::terminal::gravity_hidden(&term);
-        let over = term.grid().display_offset().saturating_sub(top);
-        if over > 0 {
-            term.scroll_display(alacritty_terminal::grid::Scroll::Delta(-(over as i32)));
-        }
+    if !view.terminal.bottom_gravity {
+        view.terminal.shift.store(0, std::sync::atomic::Ordering::Relaxed);
+        return build_frame_locked(view, &term, focused);
     }
-    let shift = if view.terminal.bottom_gravity { crate::terminal::gravity_shift(&term) } else { 0 };
+    with_gravity(&mut term, |term, shift| {
+        view.terminal.shift.store(shift, std::sync::atomic::Ordering::Relaxed);
+        build_frame_locked(view, term, focused)
+    })
+}
+
+/// Run `draw` with the grid scrolled up by the gravity shift, then put it back.
+///
+/// Scrolls the grid itself: `Term::scroll_display` also sends `MouseCursorDirty`, which redraws
+/// the view, so every frame would ask for the next one and T1K would draw nonstop.
+fn with_gravity<T: alacritty_terminal::event::EventListener, R>(term: &mut alacritty_terminal::Term<T>, draw: impl FnOnce(&alacritty_terminal::Term<T>, usize) -> R) -> R {
+    use alacritty_terminal::grid::Scroll;
+    let top = term.grid().history_size() - crate::terminal::gravity_hidden(term);
+    let over = term.grid().display_offset().saturating_sub(top);
+    if over > 0 {
+        term.grid_mut().scroll_display(Scroll::Delta(-(over as i32)));
+    }
+    let shift = crate::terminal::gravity_shift(term);
     if shift > 0 {
-        term.scroll_display(alacritty_terminal::grid::Scroll::Delta(shift as i32));
+        term.grid_mut().scroll_display(Scroll::Delta(shift as i32));
     }
-    view.terminal.shift.store(shift, std::sync::atomic::Ordering::Relaxed);
-    let frame = build_frame_locked(view, &term, focused);
+    let out = draw(term, shift);
     if shift > 0 {
-        term.scroll_display(alacritty_terminal::grid::Scroll::Delta(-(shift as i32)));
+        term.grid_mut().scroll_display(Scroll::Delta(-(shift as i32)));
     }
-    frame
+    out
 }
 
 fn build_frame_locked(view: &TerminalView, term: &alacritty_terminal::Term<crate::terminal::Listener>, focused: bool) -> Frame {
@@ -2558,7 +2570,36 @@ mod prompt_tests {
         assert!(!super::TerminalView::same_input_box(&term, 0, 1), "no box");
     }
 
-        /// Scrolling back from a gravity-shifted bottom moves one line at a time from what was
+    /// Drawing a gravity-shifted screen sends no events: each one redraws the view, so a frame
+    /// that sent any would ask for the next one forever.
+    #[test]
+    fn drawing_with_gravity_sends_no_events() {
+        use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+        #[derive(Clone, Default)]
+        struct Count(Arc<AtomicUsize>);
+        impl alacritty_terminal::event::EventListener for Count {
+            fn send_event(&self, _: alacritty_terminal::event::Event) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let sent = Count::default();
+        let mut term = Term::new(Config::default(), &TermSize::new(20, 10), sent.clone());
+        let mut parser: Processor = Processor::new();
+        let text = (0..100).map(|i| format!("line {i}\r\n")).collect::<String>();
+        parser.advance(&mut term, text.as_bytes());
+        parser.advance(&mut term, b"\x1b[5A\x1b[J");
+        let before = sent.0.load(Ordering::Relaxed);
+        let drawn = super::with_gravity(&mut term, |t, shift| (shift, t.grid().display_offset()));
+        assert_eq!(drawn, (5, 5));
+        assert_eq!(term.grid().display_offset(), 0);
+        assert_eq!(sent.0.load(Ordering::Relaxed), before);
+        // Scrolled past the top the shift leaves: stops there, still without events.
+        term.grid_mut().scroll_display(alacritty_terminal::grid::Scroll::Top);
+        super::with_gravity(&mut term, |_, _| ());
+        assert_eq!(sent.0.load(Ordering::Relaxed), before);
+    }
+
+    /// Scrolling back from a gravity-shifted bottom moves one line at a time from what was
     /// shown; it used to jump to the blank rows first.
     #[test]
     fn gravity_shift_carries_into_scrollback() {
