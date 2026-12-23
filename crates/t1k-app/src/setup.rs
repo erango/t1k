@@ -9,6 +9,7 @@
 //! control used last does. The Keys step tries each shortcut on sample tabs (`SAMPLES`), so
 //! it teaches the same thing on a fresh install as on a busy one, and nothing real moves.
 
+use crate::tab_search::{Doc, Level, Query};
 use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
@@ -279,8 +280,8 @@ impl SampleTab {
     }
 }
 
-/// The samples ⌘P lists for `query` (indices into `SAMPLES`): needs you first, then agent
-/// sessions, then shells, as the real switcher orders tabs.
+/// The samples ⌘P lists for `query` (indices into `SAMPLES`), as the real switcher orders tabs:
+/// best match first, or with nothing typed needs you, then agent sessions, then shells.
 pub fn sample_results(query: &str, filter: SwitcherFilter) -> Vec<usize> {
     let keep: Vec<usize> = (0..SAMPLES.len()).filter(|&i| SAMPLES[i].keeps(filter)).collect();
     if query.trim().is_empty() {
@@ -288,18 +289,21 @@ pub fn sample_results(query: &str, filter: SwitcherFilter) -> Vec<usize> {
         v.sort_by_key(|&i| (!SAMPLES[i].needs(), !SAMPLES[i].agent()));
         return v;
     }
-    let hays: Vec<String> = keep.iter().map(|&i| {
+    let docs: Vec<Doc> = keep.iter().map(|&i| {
         let s = &SAMPLES[i];
-        format!("{} {} {} {}", s.title, s.group, s.status, s.branch)
+        Doc::default().title(s.title).name("project", s.group).name("branch", s.branch).text("now", s.status)
     }).collect();
-    let mut scored: Vec<(u32, usize)> = crate::overlay::fuzzy(query, &hays).into_iter().map(|(sc, k)| (sc, keep[k])).collect();
-    scored.sort_by_key(|&(sc, i)| (!SAMPLES[i].needs(), std::cmp::Reverse(sc)));
-    scored.into_iter().map(|(_, i)| i).collect()
+    let mut hits = crate::tab_search::search(&Query::new(query), docs.iter());
+    if hits.iter().any(|h| h.0 != Level::Letters) {
+        hits.retain(|h| h.0 != Level::Letters);
+    }
+    hits.sort_by_key(|&(level, score, k)| (level, std::cmp::Reverse(score), !SAMPLES[keep[k]].needs()));
+    hits.into_iter().map(|(_, _, k)| keep[k]).collect()
 }
 
-/// How many samples a switcher chip keeps.
-pub fn sample_count(filter: SwitcherFilter) -> usize {
-    SAMPLES.iter().filter(|s| s.keeps(filter)).count()
+/// How many samples a switcher chip keeps for `query`.
+pub fn sample_count(query: &str, filter: SwitcherFilter) -> usize {
+    sample_results(query, filter).len()
 }
 
 /// The overview's sample cards: the agent sessions, needs you first, then working, then done.
@@ -2020,8 +2024,8 @@ mod tests {
         assert!(all[first_shell..].iter().all(|&i| !SAMPLES[i].agent()));
         // Fuzzy, like the real switcher: what needs you leads.
         assert_eq!(sample_results("eks", SwitcherFilter::All).first(), Some(&WAITING));
-        assert_eq!(sample_count(SwitcherFilter::NeedsYou), 1);
-        assert_eq!(sample_count(SwitcherFilter::Project), 3);
+        assert_eq!(sample_count("", SwitcherFilter::NeedsYou), 1);
+        assert_eq!(sample_count("", SwitcherFilter::Project), 3);
         let cards: Vec<&str> = sample_cards().into_iter().map(|i| SAMPLES[i].title).collect();
         assert_eq!(cards, ["Upgrade EKS to 1.31", "Link hint mode", "Dedupe date utils", "Migrate charts to v5"]);
         assert_eq!(highlights("Upgrade EKS to 1.31", "eks"), vec![8..11]);

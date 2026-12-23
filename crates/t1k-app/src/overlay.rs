@@ -13,6 +13,7 @@ use t1k_agent::Status;
 
 use crate::groups;
 use crate::input::{self, Key};
+use crate::tab_search::{Doc, Level, Query};
 use crate::workspace::Workspace;
 
 pub enum Overlay {
@@ -111,95 +112,160 @@ impl SwitcherFilter {
     }
 }
 
+/// Rows the switcher shows.
+const ROWS: usize = 9;
+
+/// A tab the switcher lists: open (index in `tabs`) or closed (index in the tab history).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Hit {
+    Open(usize),
+    Closed(usize),
+}
+
+impl Hit {
+    fn card(&self) -> Option<crate::history::Card> {
+        match self {
+            Hit::Closed(i) => crate::history::cards(&[*i]).pop(),
+            Hit::Open(_) => None,
+        }
+    }
+}
+
+/// What a search found, best first.
+#[derive(Default)]
+struct Found {
+    hits: Vec<Hit>,
+    /// How many of them, at the start, the helper picked by meaning.
+    meaning: usize,
+    /// Nothing has the words: these only have the letters.
+    closest: bool,
+}
+
+/// Best level first; within one, open tabs before closed ones, otherwise in the order given.
+/// Tabs with only the letters show when no tab has the words (then `true`), best fit first.
+fn rank(mut all: Vec<(Level, u32, Hit)>) -> (Vec<Hit>, bool) {
+    let closest = !all.is_empty() && all.iter().all(|h| h.0 == Level::Letters);
+    all.retain(|h| closest || h.0 != Level::Letters);
+    all.sort_by_key(|&(level, score, hit)| (level, std::cmp::Reverse(score), matches!(hit, Hit::Closed(_))));
+    (all.into_iter().map(|h| h.2).collect(), closest)
+}
+
 const CARD_W: f32 = 264.;
 const CARD_H: f32 = 164.;
 const GAP: f32 = 12.;
 
 impl Workspace {
-    /// Everything we know about a tab, as one searchable line.
-    fn haystack(&self, i: usize) -> String {
-        let t = &self.tabs[i];
-        let mut s = format!("{} {} {}", t.title(), self.group_label(&t.group), t.subtitle());
-        if let Some(a) = &t.agent {
-            for x in [&a.branch, &a.first_prompt, &a.recap, &a.goal].into_iter().flatten() {
-                s.push(' ');
-                s.push_str(x);
-            }
-            for (n, _) in &a.prs {
-                s.push_str(&format!(" #{n} PR{n}"));
-            }
-        }
-        if let Some((_, title)) = self.open_pr(i) {
-            s.push(' ');
-            s.push_str(&title);
-        }
-        if let Some(c) = &t.cwd {
-            s.push(' ');
-            s.push_str(&groups::tilde(c));
-        }
-        s
-    }
-
-    /// Which field a query matched best, for the switcher's tag ("branch", "recap"...).
-    pub fn matched_field(&self, i: usize, query: &str) -> Option<&'static str> {
-        if query.trim().is_empty() {
-            return None;
-        }
+    /// What ⌘P finds an open tab by.
+    fn tab_doc(&self, i: usize) -> Doc {
         let t = &self.tabs[i];
         let a = t.agent.as_ref();
-        let fields: Vec<(&'static str, String)> = vec![
-            ("title", t.title()),
-            ("project", self.group_label(&t.group)),
-            ("branch", t.branch().unwrap_or_default()),
-            ("PR", a.map(|a| a.prs.iter().map(|(n, _)| format!("#{n} PR{n}")).chain(self.open_pr(i).map(|(_, title)| title)).collect::<Vec<_>>().join(" ")).unwrap_or_default()),
-            ("now", a.and_then(|a| a.now.clone()).unwrap_or_default()),
-            ("recap", a.and_then(|a| a.recap.clone()).unwrap_or_default()),
-            ("prompt", a.and_then(|a| a.first_prompt.clone()).unwrap_or_default()),
-            ("path", t.cwd.as_deref().map(groups::tilde).unwrap_or_default()),
-        ];
-        let hays: Vec<String> = fields.iter().map(|(_, v)| v.clone()).collect();
-        fuzzy(query, &hays).into_iter().max_by_key(|&(score, _)| score).map(|(_, k)| fields[k].0)
+        let f = |x: Option<&String>| x.cloned().unwrap_or_default();
+        let own: HashSet<u64> = a.map(|a| a.own_prs().iter().map(|(n, _)| *n).collect()).unwrap_or_default();
+        let open = self.open_pr(i);
+        let numbers = |mine: bool| {
+            let mut s = String::new();
+            for (n, _) in a.map(|a| a.prs.as_slice()).unwrap_or_default().iter().filter(|(n, _)| own.contains(n) == mine) {
+                s.push_str(&format!("#{n} "));
+                if let Some((_, title)) = open.as_ref().filter(|(o, _)| o == n) {
+                    s.push_str(&format!("{title} "));
+                }
+            }
+            s
+        };
+        Doc::default()
+            .title(&t.title())
+            .name("project", &self.group_label(&t.group))
+            .name("branch", &t.branch().unwrap_or_default())
+            .name("PR", &numbers(true))
+            .text("now", &t.subtitle())
+            .text("recap", &f(a.and_then(|a| a.recap.as_ref())))
+            .text("goal", &f(a.and_then(|a| a.goal.as_ref())))
+            .text("prompt", &f(a.and_then(|a| a.first_prompt.as_ref())))
+            .text("path", &t.cwd.as_deref().map(groups::tilde).unwrap_or_default())
+            // PRs it only mentioned.
+            .text("PR", &numbers(false))
     }
 
-    /// Switcher ranking: match score, then needs-you first, then most recently used.
-    pub fn switcher_results(&self, query: &str) -> Vec<usize> {
-        let f = self.switcher_filter;
-        let mut idx: Vec<usize> = (0..self.tabs.len()).filter(|&i| self.switcher_keeps(i, f)).collect();
+    /// What ⌘P lists for `query` under chip `f`, best first (canvas v3-bm): open and closed tabs
+    /// in one list by how well they match; within a level open ones first, then needs-you, then
+    /// most recent. With nothing typed: needs you, agent sessions, shells (or, on the Closed
+    /// chip, closed tabs newest first).
+    fn switcher_find(&self, query: &str, f: SwitcherFilter) -> Found {
+        self.switcher_find_in(query, f, &self.open_matches(query))
+    }
+
+    /// Every open tab matching `query`: (level, letter score, tab), needs-you first, then recent.
+    fn open_matches(&self, query: &str) -> Vec<(Level, u32, usize)> {
         if query.trim().is_empty() {
-            // Needs you, then agent sessions, then plain shells; recent first within each.
+            return Vec::new();
+        }
+        let docs: Vec<Doc> = (0..self.tabs.len()).map(|i| self.tab_doc(i)).collect();
+        let mut open = crate::tab_search::search(&Query::new(query), docs.iter());
+        open.sort_by_key(|&(_, _, i)| {
+            let t = &self.tabs[i];
+            (!t.needs_you(), t.urgency().min(2), std::cmp::Reverse(t.last_active))
+        });
+        open
+    }
+
+    /// `switcher_find` with the open tabs already matched (the chips ask once per filter).
+    fn switcher_find_in(&self, query: &str, f: SwitcherFilter, open: &[(Level, u32, usize)]) -> Found {
+        if query.trim().is_empty() {
+            if f == SwitcherFilter::Closed {
+                let hits = crate::history::newest(self.closed_keep(f)).into_iter().map(Hit::Closed).collect();
+                return Found { hits, ..Default::default() };
+            }
+            // Recent first within each.
+            let mut idx: Vec<usize> = (0..self.tabs.len()).filter(|&i| self.switcher_keeps(i, f)).collect();
             idx.sort_by_key(|&i| {
                 let t = &self.tabs[i];
                 (!t.needs_you(), t.agent.is_none(), t.urgency().min(2), std::cmp::Reverse(t.last_active))
             });
-            return idx;
+            return Found { hits: idx.into_iter().map(Hit::Open).collect(), ..Default::default() };
         }
-        let hays: Vec<String> = idx.iter().map(|&i| self.haystack(i)).collect();
-        let mut scored: Vec<(u32, usize)> =
-            fuzzy(query, &hays).into_iter().map(|(s, k)| (s, idx[k])).collect();
-        // Tabs that need you always lead (their own section), then by score.
-        scored.sort_by_key(|&(s, i)| {
-            (!self.tabs[i].needs_you(), std::cmp::Reverse(s), self.tabs[i].urgency().min(2), std::cmp::Reverse(self.tabs[i].last_active))
-        });
-        let mut out: Vec<usize> = scored.into_iter().map(|(_, i)| i).collect();
+        let mut all: Vec<(Level, u32, Hit)> = open.iter().filter(|h| self.switcher_keeps(h.2, f)).map(|&(l, s, i)| (l, s, Hit::Open(i))).collect();
+        if matches!(f, SwitcherFilter::All | SwitcherFilter::Project | SwitcherFilter::Closed) {
+            all.extend(crate::history::search(query, self.closed_keep(f)).into_iter().map(|(l, s, i)| (l, s, Hit::Closed(i))));
+        }
+        let (mut hits, closest) = rank(all);
         // The helper's picks for this query lead, even where the words don't match.
-        let ranked = self.meaning_hits(query);
-        if !ranked.is_empty() {
-            out.retain(|i| !ranked.contains(i));
-            out.splice(0..0, ranked);
+        let picks = self.meaning_hits(query, f);
+        let meaning = picks.len();
+        if meaning > 0 {
+            hits.retain(|h| !picks.contains(h));
+            hits.splice(0..0, picks);
         }
-        out
+        Found { hits, meaning, closest }
     }
 
-    /// Tabs the helper ranked for `query` (⌘↵ in the switcher), best first, within the filter.
-    pub fn meaning_hits(&self, query: &str) -> Vec<usize> {
-        match &self.helper.search {
-            Some((q, Some(ids))) if q == query => ids
-                .iter()
-                .filter_map(|id| self.tabs.iter().position(|t| &t.id == id))
-                .filter(|&i| self.switcher_keeps(i, self.switcher_filter))
-                .collect(),
-            _ => Vec::new(),
-        }
+    /// Which closed tabs chip `f` can show: never one whose session an open tab holds, and only
+    /// this project's under This project.
+    fn closed_keep(&self, f: SwitcherFilter) -> impl Fn(&crate::history::Card) -> bool {
+        // Both: a resumed session may come back under a new id.
+        let open: HashSet<String> = self.tabs.iter().flat_map(|t| t.agent.as_ref().map(|a| a.session_id.clone()).into_iter().chain(t.last_session.clone())).collect();
+        let group = (f == SwitcherFilter::Project).then(|| self.tabs.get(self.active).map(|t| t.group.clone())).flatten();
+        move |c| c.session.as_ref().is_none_or(|s| !open.contains(s)) && group.as_ref().is_none_or(|g| &c.group == g)
+    }
+
+    /// The switcher's rows: what's found, 9 at most.
+    fn switcher_rows(&self, query: &str) -> Vec<Hit> {
+        let mut hits = self.switcher_find(query, self.switcher_filter).hits;
+        hits.truncate(ROWS);
+        hits
+    }
+
+    /// Tabs, open and closed, the helper ranked for `query` (⌘↵ in the switcher), best first,
+    /// within the filter.
+    fn meaning_hits(&self, query: &str, f: SwitcherFilter) -> Vec<Hit> {
+        let Some((_, Some(ids))) = self.helper.search.as_ref().filter(|(q, _)| q == query) else { return Vec::new() };
+        let closed = matches!(f, SwitcherFilter::All | SwitcherFilter::Project | SwitcherFilter::Closed);
+        let keep = self.closed_keep(f);
+        ids.iter()
+            .filter_map(|id| match id.strip_prefix("h:") {
+                Some(card) => crate::history::position(card, &keep).filter(|_| closed).map(Hit::Closed),
+                None => self.tabs.iter().position(|t| &t.id == id).filter(|&i| self.switcher_keeps(i, f)).map(Hit::Open),
+            })
+            .collect()
     }
 
     /// Whether tab `i` passes a switcher filter chip.
@@ -213,55 +279,6 @@ impl Workspace {
             SwitcherFilter::Project => self.tabs.get(self.active).is_some_and(|a| a.group == t.group),
             SwitcherFilter::Closed => false,
         }
-    }
-
-    /// Closed tabs for the switcher (canvas v3-bi), as tab-history indices: only once you type
-    /// (or on the Closed chip), within This project when that's on, never one whose session an
-    /// open tab holds. The helper's picks by meaning lead.
-    pub fn switcher_closed(&self, query: &str) -> Vec<usize> {
-        let f = self.switcher_filter;
-        if !matches!(f, SwitcherFilter::All | SwitcherFilter::Project | SwitcherFilter::Closed) || self.setup_samples() {
-            return Vec::new();
-        }
-        if query.trim().is_empty() && f != SwitcherFilter::Closed {
-            return Vec::new();
-        }
-        // Both: a resumed session may come back under a new id.
-        let open: HashSet<String> = self.tabs.iter().flat_map(|t| t.agent.as_ref().map(|a| a.session_id.clone()).into_iter().chain(t.last_session.clone())).collect();
-        let group = (f == SwitcherFilter::Project).then(|| self.tabs.get(self.active).map(|t| t.group.clone())).flatten();
-        let keep = |c: &crate::history::Card| c.session.as_ref().is_none_or(|s| !open.contains(s)) && group.as_ref().is_none_or(|g| &c.group == g);
-        if query.trim().is_empty() {
-            return crate::history::newest(keep);
-        }
-        let mut out = crate::history::search(query, keep);
-        if let Some((q, Some(ids))) = &self.helper.search {
-            if q == query {
-                let picked: Vec<String> = ids.iter().filter_map(|id| id.strip_prefix("h:").map(str::to_string)).collect();
-                if !picked.is_empty() {
-                    let all = crate::history::newest(keep);
-                    let cards = crate::history::cards(&all);
-                    let lead: Vec<usize> = picked.iter().filter_map(|id| cards.iter().position(|c| &c.id == id).map(|k| all[k])).collect();
-                    out.retain(|i| !lead.contains(i));
-                    out.splice(0..0, lead);
-                }
-            }
-        }
-        out
-    }
-
-    /// What the switcher shows: (open tabs, closed tabs), 9 rows at most. Closed tabs follow
-    /// the open ones and get 3-4 of the rows when there are any.
-    pub fn switcher_layout(&self, query: &str) -> (Vec<usize>, Vec<usize>) {
-        let mut closed = self.switcher_closed(query);
-        if self.switcher_filter == SwitcherFilter::Closed {
-            closed.truncate(9);
-            return (Vec::new(), closed);
-        }
-        let mut open = self.switcher_results(query);
-        let n = closed.len().min(4).min(9usize.saturating_sub(open.len()).max(3));
-        closed.truncate(n);
-        open.truncate(9 - n);
-        (open, closed)
     }
 
     pub fn open_overlay(&mut self, o: Overlay, window: &mut Window, cx: &mut Context<Self>) {
@@ -317,11 +334,10 @@ impl Workspace {
             }
             // ⌫ on the Closed list with nothing typed: forget that tab.
             Overlay::Switcher { query, selected } if ev.keystroke.key == "backspace" && query.is_empty() && self.switcher_filter == SwitcherFilter::Closed => {
-                let (_, closed) = self.switcher_layout(&query);
-                if let Some(c) = closed.get(selected).and_then(|&i| crate::history::cards(&[i]).pop()) {
+                if let Some(c) = self.switcher_rows(&query).get(selected).and_then(Hit::card) {
                     crate::history::forget(&c.id);
                 }
-                let left = self.switcher_layout(&query).1.len();
+                let left = self.switcher_rows(&query).len();
                 Some(Overlay::Switcher { query, selected: selected.min(left.saturating_sub(1)) })
             }
             Overlay::Switcher { query, .. } if ev.keystroke.key == "tab" => {
@@ -333,13 +349,12 @@ impl Workspace {
                 // Picking a sample only goes back to setup, which ticks ⌘P.
                 Key::Submit if self.setup_samples() => None,
                 Key::Submit => {
-                    let (open, closed) = self.switcher_layout(&query);
-                    let reopen = selected.checked_sub(open.len()).and_then(|k| closed.get(k).copied()).and_then(|i| crate::history::cards(&[i]).pop());
-                    let pick = open.get(selected).copied();
+                    let pick = self.switcher_rows(&query).get(selected).copied();
+                    let card = pick.as_ref().and_then(Hit::card);
                     self.close_overlay(window, cx);
-                    if let Some(i) = pick {
+                    if let Some(Hit::Open(i)) = pick {
                         self.activate(i, window, cx);
-                    } else if let Some(c) = reopen {
+                    } else if let Some(c) = card {
                         self.reopen_history(&c.id, window, cx);
                     }
                     return;
@@ -348,8 +363,7 @@ impl Workspace {
                     let n = if self.setup_samples() {
                         crate::setup::sample_results(&query, self.switcher_filter).len()
                     } else {
-                        let (open, closed) = self.switcher_layout(&query);
-                        open.len() + closed.len()
+                        self.switcher_rows(&query).len()
                     };
                     match key {
                         Key::Edited => selected = 0,
@@ -587,14 +601,17 @@ fn until_tomorrow_9() -> Duration {
     }
 }
 
-/// The switcher's filter chips, each with how many tabs it keeps.
-fn switcher_chips(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
+/// The switcher's filter chips, each with how many tabs it keeps (once you type: matches).
+fn switcher_chips(ws: &Workspace, query: &str, cx: &mut Context<Workspace>) -> Div {
     let samples = ws.setup_samples();
     let ui = ws.ui;
+    let open = if samples { Vec::new() } else { ws.open_matches(query) };
     div().px(px(8.)).pb(px(6.)).flex().gap(px(6.)).children(SwitcherFilter::ALL.into_iter().filter(move |&f| !samples || f != SwitcherFilter::Closed).map(|f| {
         let on = ws.switcher_filter == f;
         let n = if samples {
-            crate::setup::sample_count(f)
+            crate::setup::sample_count(query, f)
+        } else if !query.trim().is_empty() {
+            ws.switcher_find_in(query, f, &open).hits.len()
         } else if f == SwitcherFilter::Closed {
             crate::history::len()
         } else {
@@ -633,58 +650,72 @@ fn section(label: &'static str, color: gpui::Hsla) -> Div {
     div().h(px(22.)).px(px(14.)).flex().items_center().text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(label)
 }
 
-/// The switcher's closed tabs (canvas v3-bi), after the open ones: CLOSED under a search, or
-/// TODAY / THIS WEEK / EARLIER on the Closed chip. Quieter than open rows: a dimmed badge, the
-/// title in secondary, and when it closed where open rows show their age.
-fn closed_rows(ws: &Workspace, query: &str, closed: &[usize], first: usize, selected: usize, rows: &mut Vec<AnyElement>, cx: &mut Context<Workspace>) {
+/// An open tab's row.
+fn open_row(ws: &Workspace, i: usize, q: &Query, selected: bool, cx: &mut Context<Workspace>) -> AnyElement {
     let ui = ws.ui;
-    let browsing = ws.switcher_filter == SwitcherFilter::Closed && query.trim().is_empty();
-    let now = crate::history::now();
-    let cards = crate::history::cards(closed);
-    if !cards.is_empty() && !browsing {
-        let total = ws.switcher_closed(query).len();
-        let label = if ws.switcher_filter == SwitcherFilter::Closed { "MATCHES" } else { "CLOSED" };
-        rows.push(
-            section(label, ui.text_tertiary)
-                .gap(px(6.))
-                .child(div().font_weight(FontWeight::NORMAL).text_color(ui.text_disabled).child(format!("· {} of {total}", cards.len())))
-                .into_any_element(),
-        );
+    let t = &ws.tabs[i];
+    let why = if q.is_empty() { Default::default() } else { ws.tab_doc(i).why(q) };
+    let age = t.agent.as_ref().map(|a| {
+        let s = a.since.elapsed().as_secs();
+        if s < 60 { format!("{s}s") } else if s < 3600 { format!("{}m", s / 60) } else { format!("{}h", s / 3600) }
+    });
+    let sub_color = match t.status() {
+        Some(Status::NeedsInput { .. }) => ui.status_needs,
+        Some(Status::Ended) => ui.text_disabled,
+        _ => ui.text_quiet,
+    };
+    let mut sub = t.subtitle();
+    let mut pr = ws.open_pr(i).map(|(n, title)| format!("PR #{n} · {title}"));
+    // What needs you stays said, whatever matched.
+    if let Some(quote) = why.quote.filter(|_| !t.needs_you()) {
+        (sub, pr) = (quote, None);
     }
-    let mut prev: Option<&'static str> = None;
-    for (k, c) in cards.into_iter().enumerate() {
-        if browsing {
-            let p = crate::history::period(c.closed_at, now);
-            if prev.replace(p) != Some(p) {
-                rows.push(section(p, ui.text_tertiary).into_any_element());
-            }
-        }
-        let n = first + k;
-        let badge = crate::app_icon::card_badge(c.icon.as_ref(), c.program.as_deref(), ui, 28.).opacity(ui.icon_alpha * 0.45);
-        let title = div().min_w_0().truncate().text_size(px(13.5)).text_color(ui.text_secondary).child(c.title.clone()).into_any_element();
-        let age = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .child(crate::icons::reopen(ui.text_tertiary, 11.))
-            .child(crate::sidebar::ago(c.closed_at))
-            .into_any_element();
-        let mut pr = c.prs.first().map(|(n, t)| format!("PR #{n} · {t}"));
-        let mut detail = c.detail();
-        // Nothing else to say: the PR takes the line.
-        if detail.is_empty() {
-            detail = pr.take().unwrap_or_default();
-        }
-        let id = c.id.clone();
-        rows.push(
-            switcher_row(ui, SharedString::from(format!("swc-{}", c.id)), badge, title, c.project.clone(), c.branch.clone(), detail, ui.text_quiet, pr, c.matched_field(query), Some(age), n == selected)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.close_overlay(window, cx);
-                    this.reopen_history(&id, window, cx);
-                }))
-                .into_any_element(),
-        );
+    switcher_row(ui, SharedString::from(format!("sw-{i}")), crate::app_icon::badge(t, ui, 28.), t.title(), ui.text_primary, ws.group_label(&t.group), t.branch(), sub, sub_color, pr, why.tag, age.map(|a| a.into_any_element()), q, selected)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.close_overlay(window, cx);
+            this.activate(i, window, cx);
+        }))
+        .into_any_element()
+}
+
+/// A closed tab's row (canvas v3-bi). Quieter than open ones: a dimmed badge, the title in
+/// secondary, and when it closed where open rows show their age.
+fn closed_row(ws: &Workspace, c: &crate::history::Card, q: &Query, selected: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    let ui = ws.ui;
+    let why = if q.is_empty() { Default::default() } else { c.doc().why(q) };
+    let badge = crate::app_icon::card_badge(c.icon.as_ref(), c.program.as_deref(), ui, 28.).opacity(ui.icon_alpha * 0.45);
+    let age = div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .child(crate::icons::reopen(ui.text_tertiary, 11.))
+        .child(crate::sidebar::ago(c.closed_at))
+        .into_any_element();
+    let mut pr = c.prs.first().map(|(n, t)| format!("PR #{n} · {t}"));
+    let mut detail = c.detail();
+    if let Some(quote) = why.quote {
+        (detail, pr) = (quote, None);
     }
+    // Nothing else to say: the PR takes the line.
+    if detail.is_empty() {
+        detail = pr.take().unwrap_or_default();
+    }
+    let id = c.id.clone();
+    switcher_row(ui, SharedString::from(format!("swc-{}", c.id)), badge, c.title.clone(), ui.text_secondary, c.project.clone(), c.branch.clone(), detail, ui.text_quiet, pr, why.tag, Some(age), q, selected)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.close_overlay(window, cx);
+            this.reopen_history(&id, window, cx);
+        }))
+        .into_any_element()
+}
+
+/// `text` with the typed words lit up.
+fn lit(ui: t1k_themes::UiColors, text: String, q: &Query) -> gpui::StyledText {
+    let marks: Vec<_> = crate::setup::highlights(&text, q.marks())
+        .into_iter()
+        .map(|r| (r, gpui::HighlightStyle { color: Some(ui.text_primary), background_color: Some(ui.accent.opacity(0.25)), ..Default::default() }))
+        .collect();
+    gpui::StyledText::new(text).with_highlights(marks)
 }
 
 /// One switcher result: badge, title with its project and branch, the status (and open PR)
@@ -694,7 +725,8 @@ fn switcher_row(
     ui: t1k_themes::UiColors,
     id: SharedString,
     badge: Div,
-    title: AnyElement,
+    title: String,
+    title_color: gpui::Hsla,
     group: String,
     branch: Option<String>,
     sub: String,
@@ -702,6 +734,7 @@ fn switcher_row(
     pr: Option<String>,
     tag: Option<&'static str>,
     age: Option<AnyElement>,
+    q: &Query,
     selected: bool,
 ) -> gpui::Stateful<Div> {
     div()
@@ -727,9 +760,9 @@ fn switcher_row(
                         .flex()
                         .gap(px(8.))
                         .items_center()
-                        .child(title)
-                        .child(div().flex_none().text_size(px(12.)).text_color(ui.text_tertiary).child(group))
-                        .children(branch.map(|b| div().flex_none().text_size(px(11.5)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child(b))),
+                        .child(div().min_w_0().truncate().text_size(px(13.5)).text_color(title_color).child(lit(ui, title, q)))
+                        .child(div().flex_none().text_size(px(12.)).text_color(ui.text_tertiary).child(lit(ui, group, q)))
+                        .children(branch.map(|b| div().flex_none().text_size(px(11.5)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child(lit(ui, b, q)))),
                 )
                 // An open PR follows the status (v3-aj); both give way when space runs out.
                 .child(
@@ -737,8 +770,8 @@ fn switcher_row(
                         .flex()
                         .min_w_0()
                         .text_size(px(12.))
-                        .child(div().min_w_0().truncate().text_color(sub_color).child(sub))
-                        .children(pr.map(|p| div().min_w_0().truncate().text_color(ui.text_tertiary).child(format!(" · {p}")))),
+                        .child(div().min_w_0().truncate().text_color(sub_color).child(lit(ui, sub, q)))
+                        .children(pr.map(|p| div().min_w_0().truncate().text_color(ui.text_tertiary).child(lit(ui, format!(" · {p}"), q)))),
                 ),
         )
         .children(tag.map(|f| {
@@ -794,7 +827,7 @@ fn switcher_panel(
                 )
                 .children(head),
         )
-        .child(switcher_chips(ws, cx))
+        .child(switcher_chips(ws, query, cx))
         .children(searching)
         .child(div().h(px(1.)).bg(ui.border).mb(px(4.)))
         .children(rows)
@@ -848,26 +881,18 @@ fn sample_switcher(ws: &Workspace, query: &str, selected: usize, cx: &mut Contex
     let mut rows: Vec<AnyElement> = Vec::new();
     for (n, &i) in results.iter().enumerate() {
         let s = &SAMPLES[i];
-        if n == 0 && needs_count > 0 {
-            rows.push(section("NEEDS YOU", ui.status_needs).into_any_element());
-        }
         if query.is_empty() {
+            if n == 0 && needs_count > 0 {
+                rows.push(section("NEEDS YOU", ui.status_needs).into_any_element());
+            }
             if n >= needs_count && n.checked_sub(1).is_none_or(|p| kind(results[p]) != kind(i)) {
                 rows.push(section(if kind(i) == 1 { "AGENTS" } else { "SHELLS" }, ui.text_tertiary).into_any_element());
             }
-        } else if n == needs_count {
-            rows.push(section("MATCHES", ui.text_tertiary).into_any_element());
         }
-        // Typed words light up where they matched.
-        let marks: Vec<_> = crate::setup::highlights(s.title, query)
-            .into_iter()
-            .map(|r| (r, gpui::HighlightStyle { background_color: Some(ui.accent.opacity(0.25)), ..Default::default() }))
-            .collect();
-        let title = div().min_w_0().truncate().text_size(px(13.5)).text_color(ui.text_primary).child(gpui::StyledText::new(s.title).with_highlights(marks)).into_any_element();
         let sub_color = if s.state == SampleState::Needs { ui.status_needs } else { ui.text_quiet };
         let age = (!s.age.is_empty()).then(|| s.age.to_string());
         rows.push(
-            switcher_row(ui, SharedString::from(format!("sample-sw-{i}")), crate::app_icon::program_badge(s.program, ui, 28.), title, s.group.into(), Some(s.branch.into()), s.status.into(), sub_color, None, None, age.map(|a| a.into_any_element()), n == selected)
+            switcher_row(ui, SharedString::from(format!("sample-sw-{i}")), crate::app_icon::program_badge(s.program, ui, 28.), s.title.into(), ui.text_primary, s.group.into(), Some(s.branch.into()), s.status.into(), sub_color, None, None, age.map(|a| a.into_any_element()), &Query::new(query), n == selected)
                 .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))
                 .into_any_element(),
         );
@@ -996,64 +1021,61 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
             Some(scrim(ws, true, cx).bg(gpui::black().opacity(0.25)).flex().justify_center().items_start().child(panel).into_any_element())
         }
         Overlay::Switcher { query, selected } => {
-            let (results, closed) = ws.switcher_layout(query);
             let selected = *selected;
-            // Sections: NEEDS YOU first, then everything else.
-            let meaning = ws.meaning_hits(query).len();
+            let found = ws.switcher_find(query, ws.switcher_filter);
+            let q = Query::new(query);
+            let (open, closed): (Vec<&Hit>, Vec<&Hit>) = found.hits.iter().partition(|h| matches!(h, Hit::Open(_)));
+            let (open, closed) = (open.len(), closed.len());
+            let shown = &found.hits[..found.hits.len().min(ROWS)];
             let pending = ws.helper.search.as_ref().is_some_and(|(q, r)| q == query && r.is_none());
-            let needs_count = if meaning > 0 { 0 } else { results.iter().take(9).filter(|&&i| ws.tabs[i].needs_you()).count() };
+            let now = crate::history::now();
             let mut rows: Vec<AnyElement> = Vec::new();
-            for (n, &i) in results.iter().take(9).enumerate() {
-                if n == 0 && meaning > 0 {
-                    rows.push(section("BY MEANING", ui.accent).into_any_element());
-                }
-                if n == meaning && meaning > 0 {
-                    rows.push(section("MATCHES", ui.text_tertiary).into_any_element());
-                }
-                if n == 0 && needs_count > 0 {
-                    rows.push(section("NEEDS YOU", ui.status_needs).into_any_element());
-                }
-                let t = &ws.tabs[i];
-                if query.is_empty() {
-                    // NEEDS YOU, AGENTS, SHELLS: a heading wherever the kind changes.
-                    let prev = n.checked_sub(1).map(|p| &ws.tabs[results[p]]);
-                    let kind = |t: &crate::workspace::Tab| if t.needs_you() { 0 } else if t.agent.is_some() { 1 } else { 2 };
-                    if n >= needs_count && prev.is_none_or(|p| kind(p) != kind(t)) {
-                        rows.push(section(if kind(t) == 1 { "AGENTS" } else { "SHELLS" }, ui.text_tertiary).into_any_element());
+            // With nothing typed a heading wherever the kind changes: NEEDS YOU, AGENTS, SHELLS,
+            // or TODAY, THIS WEEK, EARLIER on the Closed chip. A search is one list, best first.
+            let mut prev = "";
+            for (n, hit) in shown.iter().enumerate() {
+                let card = hit.card();
+                let heading = if !q.is_empty() {
+                    if n < found.meaning {
+                        "BY MEANING"
+                    } else if found.closest {
+                        "CLOSEST"
+                    } else if found.meaning > 0 {
+                        "MATCHES"
+                    } else {
+                        ""
                     }
-                } else if n == needs_count && meaning == 0 {
-                    rows.push(section("MATCHES", ui.text_tertiary).into_any_element());
-                }
-                let is_sel = n == selected;
-                let tag = ws.matched_field(i, query);
-                let age = t.agent.as_ref().map(|a| {
-                    let s = a.since.elapsed().as_secs();
-                    if s < 60 { format!("{s}s") } else if s < 3600 { format!("{}m", s / 60) } else { format!("{}h", s / 3600) }
-                });
-                let sub_color = match t.status() {
-                    Some(Status::NeedsInput { .. }) => ui.status_needs,
-                    Some(Status::Ended) => ui.text_disabled,
-                    _ => ui.text_quiet,
+                } else {
+                    match (hit, &card) {
+                        (Hit::Open(i), _) if ws.tabs[*i].needs_you() => "NEEDS YOU",
+                        (Hit::Open(i), _) if ws.tabs[*i].agent.is_some() => "AGENTS",
+                        (Hit::Open(_), _) => "SHELLS",
+                        (_, Some(c)) => crate::history::period(c.closed_at, now),
+                        _ => "",
+                    }
                 };
-                let title = div().min_w_0().truncate().text_size(px(13.5)).text_color(ui.text_primary).child(t.title()).into_any_element();
-                let pr = ws.open_pr(i).map(|(n, title)| format!("PR #{n} · {title}"));
-                rows.push(
-                    switcher_row(ui, SharedString::from(format!("sw-{i}")), crate::app_icon::badge(t, ui, 28.), title, ws.group_label(&t.group), t.branch(), t.subtitle(), sub_color, pr, tag, age.map(|a| a.into_any_element()), is_sel)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.close_overlay(window, cx);
-                            this.activate(i, window, cx);
-                        }))
-                        .into_any_element(),
-                );
+                if heading != prev && !heading.is_empty() {
+                    let color = match heading {
+                        "NEEDS YOU" => ui.status_needs,
+                        "BY MEANING" => ui.accent,
+                        _ => ui.text_tertiary,
+                    };
+                    rows.push(section(heading, color).into_any_element());
+                }
+                prev = heading;
+                match (hit, card) {
+                    (Hit::Open(i), _) => rows.push(open_row(ws, *i, &q, n == selected, cx)),
+                    (_, Some(c)) => rows.push(closed_row(ws, &c, &q, n == selected, cx)),
+                    _ => {}
+                }
             }
-            closed_rows(ws, query, &closed, results.len(), selected, &mut rows, cx);
             let browsing = ws.switcher_filter == SwitcherFilter::Closed;
-            let count = if browsing {
-                format!("{} closed", crate::history::len())
-            } else if closed.is_empty() {
-                format!("{} of {}", results.len().min(9), ws.tabs.len())
-            } else {
-                format!("{} of {} · {} closed", results.len(), ws.tabs.len(), closed.len())
+            let count = match (q.is_empty(), browsing) {
+                (true, true) => format!("{} closed", crate::history::len()),
+                (true, false) => format!("{} of {}", shown.len(), ws.tabs.len()),
+                (false, true) => format!("{closed} of {} closed", crate::history::len()),
+                (false, false) if closed == 0 => format!("{open} open"),
+                (false, false) => format!("{open} open · {closed} closed"),
             };
             let head = vec![
                 div().text_size(px(11.)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child(count).into_any_element(),
@@ -1065,7 +1087,7 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                     .child(format!("Searching by meaning with {}…", ws.config.helper.backend().map(|b| b.label()).unwrap_or("")))
                     .into_any_element()
             });
-            let empty = (results.is_empty() && closed.is_empty()).then_some(match ws.switcher_filter {
+            let empty = found.hits.is_empty().then_some(match ws.switcher_filter {
                 SwitcherFilter::All => "No matching tabs",
                 SwitcherFilter::Closed if query.is_empty() => "No closed tabs yet",
                 SwitcherFilter::Closed => "No matching closed tabs",
@@ -1076,8 +1098,13 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                     .chain([div().flex_1().into_any_element(), "newest first · type to search".into_any_element()])
                     .collect()
             } else {
+                // Reopening starts things again, so say so before ↵.
+                let enter = match shown.get(selected) {
+                    Some(Hit::Closed(_)) => div().text_color(ui.text_primary).child("↵ reopen").into_any_element(),
+                    _ => "↵ open".into_any_element(),
+                };
                 vec![
-                    "↵ open".into_any_element(),
+                    enter,
                     "↑↓ move".into_any_element(),
                     "⇥ filter".into_any_element(),
                 ]
@@ -1788,7 +1815,24 @@ fn group_menu(ws: &Workspace, key: std::path::PathBuf, at: Point<Pixels>, window
 
 #[cfg(test)]
 mod tests {
-    use super::fuzzy;
+    use super::{fuzzy, rank, Hit};
+    use crate::tab_search::Level;
+
+    #[test]
+    fn a_better_match_leads_open_or_closed() {
+        let all = vec![
+            (Level::Text, 0, Hit::Open(0)),
+            (Level::Title, 0, Hit::Open(1)),
+            (Level::Letters, 90, Hit::Open(2)),
+            (Level::Title, 0, Hit::Closed(0)),
+            (Level::Exact, 0, Hit::Closed(1)),
+        ];
+        // Within a level the open tab wins; letters give way to words.
+        assert_eq!(rank(all), (vec![Hit::Closed(1), Hit::Open(1), Hit::Closed(0), Hit::Open(0)], false));
+        let letters = vec![(Level::Letters, 10, Hit::Open(0)), (Level::Letters, 90, Hit::Closed(0))];
+        assert_eq!(rank(letters), (vec![Hit::Closed(0), Hit::Open(0)], true));
+        assert_eq!(rank(Vec::new()), (Vec::new(), false));
+    }
 
     #[test]
     fn finds_tabs_by_any_field() {

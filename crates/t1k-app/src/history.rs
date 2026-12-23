@@ -5,6 +5,7 @@
 //! newest first) and `<id>.gz` beside it (the tab's last output, gzipped). Limits keep both
 //! small and search fast: see the constants below.
 
+use crate::tab_search::{Doc, Level, Query};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -96,41 +97,19 @@ impl Card {
         self
     }
 
-    /// One searchable line, in the order open tabs are searched.
-    pub fn haystack(&self) -> String {
-        let mut s = format!("{} {}", self.title, self.project);
-        for x in [&self.branch, &self.first_prompt, &self.recap, &self.goal, &self.last].into_iter().flatten() {
-            s.push(' ');
-            s.push_str(x);
-        }
-        for (n, t) in &self.prs {
-            s.push_str(&format!(" #{n} PR{n} {t}"));
-        }
-        if let Some(c) = &self.cwd {
-            s.push(' ');
-            s.push_str(&crate::groups::tilde(c));
-        }
-        s
-    }
-
-    /// Which field a query matched best, for the row's tag.
-    pub fn matched_field(&self, query: &str) -> Option<&'static str> {
-        if query.trim().is_empty() {
-            return None;
-        }
+    /// What ⌘P finds it by.
+    pub fn doc(&self) -> Doc {
         let f = |x: &Option<String>| x.clone().unwrap_or_default();
-        let fields: [(&'static str, String); 8] = [
-            ("title", self.title.clone()),
-            ("project", self.project.clone()),
-            ("branch", f(&self.branch)),
-            ("PR", self.prs.iter().map(|(n, t)| format!("#{n} PR{n} {t}")).collect::<Vec<_>>().join(" ")),
-            ("recap", format!("{} {}", f(&self.recap), f(&self.goal))),
-            ("prompt", f(&self.first_prompt)),
-            ("output", f(&self.last)),
-            ("path", self.cwd.as_deref().map(crate::groups::tilde).unwrap_or_default()),
-        ];
-        let hays: Vec<String> = fields.iter().map(|(_, v)| v.clone()).collect();
-        crate::overlay::fuzzy(query, &hays).into_iter().max_by_key(|&(score, _)| score).map(|(_, k)| fields[k].0)
+        Doc::default()
+            .title(&self.title)
+            .name("project", &self.project)
+            .name("branch", &f(&self.branch))
+            .name("PR", &self.prs.iter().map(|(n, t)| format!("#{n} {t}")).collect::<Vec<_>>().join(" · "))
+            .text("recap", &f(&self.recap))
+            .text("goal", &f(&self.goal))
+            .text("prompt", &f(&self.first_prompt))
+            .text("output", &f(&self.last))
+            .text("path", &self.cwd.as_deref().map(crate::groups::tilde).unwrap_or_default())
     }
 
     /// The line under its title: recap, else what it was doing, else its first prompt.
@@ -193,9 +172,9 @@ pub fn tail_lines(text: &str, n: usize) -> String {
 struct Store {
     dir: PathBuf,
     cards: Vec<Card>,
-    hays: Vec<String>,
+    docs: Vec<Doc>,
     /// The last search, so a render and a key press for the same query don't search twice.
-    last: Option<(String, Vec<(u32, usize)>)>,
+    last: Option<(String, Vec<(Level, u32, usize)>)>,
 }
 
 impl Store {
@@ -206,7 +185,7 @@ impl Store {
             .filter_map(|l| serde_json::from_str(l).ok())
             .collect();
         cards.sort_by(|a, b| b.closed_at.cmp(&a.closed_at));
-        let mut s = Store { dir, cards, hays: Vec::new(), last: None };
+        let mut s = Store { dir, cards, docs: Vec::new(), last: None };
         if s.prune(now()) {
             s.write();
         }
@@ -215,7 +194,7 @@ impl Store {
     }
 
     fn reindex(&mut self) {
-        self.hays = self.cards.iter().map(Card::haystack).collect();
+        self.docs = self.cards.iter().map(Card::doc).collect();
         self.last = None;
     }
 
@@ -298,13 +277,13 @@ impl Store {
         Some((c, out))
     }
 
-    fn search(&mut self, query: &str) -> Vec<(u32, usize)> {
+    fn search(&mut self, query: &str) -> Vec<(Level, u32, usize)> {
         if let Some((q, r)) = &self.last {
             if q == query {
                 return r.clone();
             }
         }
-        let r = crate::overlay::fuzzy(query, &self.hays);
+        let r = crate::tab_search::search(&Query::new(query), self.docs.iter());
         self.last = Some((query.to_string(), r.clone()));
         r
     }
@@ -396,14 +375,14 @@ pub fn newest(keep: impl Fn(&Card) -> bool) -> Vec<usize> {
     with(|s| (0..s.cards.len()).filter(|&i| keep(&s.cards[i])).collect()).unwrap_or_default()
 }
 
-/// Indices of cards matching `query` and passing `keep`: best score first, then newest.
-pub fn search(query: &str, keep: impl Fn(&Card) -> bool) -> Vec<usize> {
-    with(|s| {
-        let mut r: Vec<(u32, usize)> = s.search(query).into_iter().filter(|&(_, i)| keep(&s.cards[i])).collect();
-        r.sort_by_key(|&(score, i)| (std::cmp::Reverse(score), i));
-        r.into_iter().map(|(_, i)| i).collect()
-    })
-    .unwrap_or_default()
+/// (level, letter score, index) of the cards matching `query` and passing `keep`, newest first.
+pub fn search(query: &str, keep: impl Fn(&Card) -> bool) -> Vec<(Level, u32, usize)> {
+    with(|s| s.search(query).into_iter().filter(|&(_, _, i)| keep(&s.cards[i])).collect()).unwrap_or_default()
+}
+
+/// Where the card `id` is now, if it passes `keep`.
+pub fn position(id: &str, keep: impl Fn(&Card) -> bool) -> Option<usize> {
+    with(|s| s.cards.iter().position(|c| c.id == id && keep(c))).flatten()
 }
 
 /// Local calendar fields for unix seconds: (year, day of year, month 0-11, day, hour, minute).
@@ -465,7 +444,7 @@ mod tests {
     #[test]
     fn limits_hold() {
         let d = dir("limits");
-        let mut s = Store { dir: d.clone(), cards: Vec::new(), hays: Vec::new(), last: None };
+        let mut s = Store { dir: d.clone(), cards: Vec::new(), docs: Vec::new(), last: None };
         let now = now();
         for i in 0..(KEEP_CARDS + 5) {
             s.cards.insert(0, card(&format!("c{i}"), now - (KEEP_CARDS + 5 - i) as u64));
@@ -486,7 +465,7 @@ mod tests {
     #[test]
     fn outputs_only_for_newest_and_recent() {
         let d = dir("outputs");
-        let mut s = Store { dir: d.clone(), cards: Vec::new(), hays: Vec::new(), last: None };
+        let mut s = Store { dir: d.clone(), cards: Vec::new(), docs: Vec::new(), last: None };
         let now = now();
         s.add(card("month", now - (OUTPUT_DAYS + 1) * 86400), b"x\r\n");
         assert!(!s.cards[0].output, "output older than the limit isn't kept");
@@ -506,7 +485,7 @@ mod tests {
     #[test]
     fn same_session_replaces_and_big_output_is_capped() {
         let d = dir("session");
-        let mut s = Store { dir: d.clone(), cards: Vec::new(), hays: Vec::new(), last: None };
+        let mut s = Store { dir: d.clone(), cards: Vec::new(), docs: Vec::new(), last: None };
         let mut a = card("a", now() - 10);
         a.session = Some("s1".into());
         s.add(a, b"one\r\n");
@@ -542,7 +521,7 @@ mod tests {
         .trimmed();
         assert!(serde_json::to_string(&c).unwrap().len() < 2600, "{}", serde_json::to_string(&c).unwrap().len());
         // A full history of realistic cards searches within a frame.
-        let hays: Vec<String> = (0..KEEP_CARDS)
+        let docs: Vec<Doc> = (0..KEEP_CARDS)
             .map(|i| {
                 Card {
                     first_prompt: Some(format!("fix the flaky test in module {i} and open a PR with the change described in the ticket")),
@@ -551,12 +530,12 @@ mod tests {
                     ..card(&format!("c{i}"), 1)
                 }
                 .trimmed()
-                .haystack()
+                .doc()
             })
             .collect();
         let t = std::time::Instant::now();
-        let r = crate::overlay::fuzzy("stripe webhook", &hays);
-        let r2 = crate::overlay::fuzzy("flaky module 1999", &hays);
+        let r = crate::tab_search::search(&Query::new("stripe webhook"), docs.iter());
+        let r2 = crate::tab_search::search(&Query::new("flaky module 1999"), docs.iter());
         let ms = t.elapsed().as_secs_f64() * 1000. / 2.;
         assert!(r.is_empty() && !r2.is_empty());
         eprintln!("search over {KEEP_CARDS} cards: {ms:.2} ms");

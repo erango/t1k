@@ -2,6 +2,7 @@
 
 mod actions;
 mod history;
+mod tab_search;
 mod demo;
 mod watchdog;
 mod spin;
