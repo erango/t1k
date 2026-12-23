@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.41</title>
+      <pubDate>Wed, 23 Dec 2026 16:06:00 +0200</pubDate>
+      <sparkle:version>0.1.41</sparkle:version>
+      <sparkle:shortVersionString>0.1.41</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.41</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>⌘P puts the best match first, open or closed: a closed tab with the title you typed no longer sits below open tabs that barely match. Between equally good matches, open tabs still come first</li><li>The words you typed light up, and when the match is in the prompt, recap or path, the row quotes that part</li><li>Loose letter matches only show when nothing has your words, under &quot;Closest&quot;</li><li>While you type, the filter chips count matches, and ↵ says &quot;reopen&quot; on a closed tab</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.41/T1K-0.1.41.zip" type="application/octet-stream" sparkle:edSignature="bhre+iLC3B/Zm/gjzCMxgbiK4Zig6eBXhJfSR+B8Pq8dlZzy6xfbMwIME3lMR3AqjT62gaL7GdBzUqodU4LEAQ==" length="13951369" />
+    </item>
+    <item>
       <title>T1K 0.1.40</title>
       <pubDate>Tue, 22 Dec 2026 19:39:57 +0200</pubDate>
       <sparkle:version>0.1.40</sparkle:version>
