@@ -274,6 +274,8 @@ pub struct Workspace {
     /// then fades out (it's noise when nothing is going on).
     pub caught_up_at: Option<Instant>,
     had_needs: bool,
+    /// Window drawing check: when the next is due, restarts lately, the last one.
+    frame_check: (Instant, u32, Option<Instant>),
     caught_up_task: Option<Task<()>>,
     /// The notice offers Undo (it's about a move).
     pub notice_undo: bool,
@@ -576,6 +578,7 @@ impl Workspace {
             header_drop: None,
             caught_up_at: None,
             had_needs: false,
+            frame_check: (Instant::now(), 0, None),
             caught_up_task: None,
             move_undo: Vec::new(),
             matcher: None,
@@ -1142,6 +1145,14 @@ impl Workspace {
                         _ => {}
                     });
                 }
+            })
+            .detach();
+        }
+        // Debug aid: T1K_DEBUG_STOP_FRAMES=1 stops the window drawing 4 s after launch.
+        if std::env::var_os("T1K_DEBUG_STOP_FRAMES").is_some() {
+            cx.spawn_in(window, async move |_, cx| {
+                cx.background_executor().timer(Duration::from_secs(4)).await;
+                let _ = cx.update(|window, _| window.debug_stop_frames());
             })
             .detach();
         }
@@ -2420,8 +2431,27 @@ impl Workspace {
         }
     }
 
+    /// The window can stop being redrawn while everything behind it runs on (a freeze that only
+    /// shows on screen). Start its frames again, less often if that keeps happening.
+    fn check_frames(&mut self, window: &mut Window) {
+        let now = Instant::now();
+        let (next, times, last) = self.frame_check;
+        if now < next {
+            return;
+        }
+        let Some(why) = window.revive_frames() else {
+            let recent = last.is_some_and(|t| now.duration_since(t) < Duration::from_secs(600));
+            self.frame_check = (now + Duration::from_secs(1), if recent { times } else { 0 }, last);
+            return;
+        };
+        log::error!("T1K's window stopped drawing: {why}; started it again");
+        window.refresh();
+        self.frame_check = (now + Duration::from_secs(1 << times.min(6)), times + 1, Some(now));
+    }
+
     /// Every 100 ms: apply agent messages and housekeeping.
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.check_frames(window);
         self.triggers_tick(window, cx);
         // The ask bar's countdown moves.
         if !self.trig.asks.is_empty() {

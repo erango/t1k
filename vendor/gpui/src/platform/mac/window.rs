@@ -48,7 +48,7 @@ use std::{
     ptr::{self, NonNull},
     rc::Rc,
     sync::{Arc, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use util::ResultExt;
 
@@ -392,6 +392,9 @@ struct MacWindowState {
     native_view: NonNull<Object>,
     blurred_view: Option<id>,
     display_link: Option<DisplayLink>,
+    // T1K patch: when a frame was last asked for, and whether the last check found none.
+    last_step: Instant,
+    step_overdue: bool,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> crate::DispatchEventResult>>,
@@ -473,17 +476,23 @@ impl MacWindowState {
         }
     }
 
-    fn start_display_link(&mut self) {
-        self.stop_display_link();
+    fn is_visible(&self) -> bool {
         unsafe {
-            if !self
-                .native_window
+            self.native_window
                 .occlusionState()
                 .contains(NSWindowOcclusionState::NSWindowOcclusionStateVisible)
-            {
-                return;
-            }
         }
+    }
+
+    fn start_display_link(&mut self) {
+        self.stop_display_link();
+        if self.is_visible() {
+            self.run_display_link();
+        }
+    }
+
+    // T1K patch: split from `start_display_link`, for `revive_frames`.
+    fn run_display_link(&mut self) {
         let display_id = unsafe { display_id_for_screen(self.native_window.screen()) };
         if let Some(mut display_link) =
             DisplayLink::new(display_id, self.native_view.as_ptr() as *mut c_void, step).log_err()
@@ -689,6 +698,8 @@ impl MacWindow {
                 native_view: NonNull::new_unchecked(native_view),
                 blurred_view: None,
                 display_link: None,
+                last_step: Instant::now(),
+                step_overdue: false,
                 renderer: renderer::new_renderer(
                     renderer_context,
                     native_window as *mut _,
@@ -1223,6 +1234,38 @@ impl PlatformWindow for MacWindow {
 
     fn is_active(&self) -> bool {
         unsafe { self.0.lock().native_window.isKeyWindow() == YES }
+    }
+
+    // T1K patch: the display link asks for a frame on every refresh of a visible window, drawn
+    // or not. If it couldn't start, or stopped, nothing tried again until the window was hidden
+    // or deactivated: the app ran on behind a frozen picture.
+    fn revive_frames(&self, typed_ago: Duration) -> Option<&'static str> {
+        let mut lock = self.0.lock();
+        // Typing in the window means it's on screen, whatever macOS last reported.
+        let typing = typed_ago < Duration::from_secs(2)
+            && unsafe { lock.native_window.isKeyWindow() == YES };
+        let visible = lock.is_visible();
+        if (!visible && !typing) || lock.last_step.elapsed() < Duration::from_secs(1) {
+            lock.step_overdue = false;
+            return None;
+        }
+        // Twice in a row: after a busy spell, or on becoming visible, the frame may be next.
+        if !std::mem::replace(&mut lock.step_overdue, true) {
+            return None;
+        }
+        lock.step_overdue = false;
+        let why = match (visible, lock.display_link.is_some()) {
+            (false, _) => "macOS reported the window hidden while it was in use",
+            (true, false) => "the frame timer wasn't running",
+            (true, true) => "the frame timer had stopped firing",
+        };
+        lock.stop_display_link();
+        lock.run_display_link();
+        Some(why)
+    }
+
+    fn debug_stop_frames(&self) {
+        self.0.lock().stop_display_link();
     }
 
     // is_hovered is unused on macOS. See Window::is_window_hovered.
@@ -2155,6 +2198,7 @@ unsafe extern "C" fn step(view: *mut c_void) {
     let view = view as id;
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
+    lock.last_step = Instant::now();
 
     if let Some(mut callback) = lock.request_frame_callback.take() {
         drop(lock);

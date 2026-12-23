@@ -88,6 +88,7 @@ pub struct Terminal {
     exits: Arc<std::sync::Mutex<Vec<i32>>>,
     /// New output lines, while triggers watch this terminal.
     tap: Arc<crate::notify_scan::LineTap>,
+    started: std::time::Instant,
 }
 
 /// With prompt gravity at the bottom, blank rows under the cursor are hidden by showing that
@@ -250,7 +251,7 @@ impl Terminal {
                     let notifier = Notifier(event_loop.channel());
                     event_loop.spawn();
                     let pty_fd = master.as_raw_fd();
-                    return Ok((Self { term, notifier, size, title: None, exited: false, resumed: !reply.new, pty_fd, _master: Some(master), keep: Some(keep), shell_pid: reply.pid, bottom_gravity, shift: Default::default(), notices, exits, tap }, rx));
+                    return Ok((Self { term, notifier, size, title: None, exited: false, resumed: !reply.new, pty_fd, _master: Some(master), keep: Some(keep), shell_pid: reply.pid, bottom_gravity, shift: Default::default(), notices, exits, tap, started: std::time::Instant::now() }, rx));
                 }
             }
         }
@@ -279,7 +280,7 @@ impl Terminal {
         let notifier = Notifier(event_loop.channel());
         event_loop.spawn();
 
-        Ok((Self { term, notifier, size, title: None, exited: false, resumed: false, pty_fd, _master: None, keep: None, shell_pid, bottom_gravity, shift: Default::default(), notices, exits, tap }, rx))
+        Ok((Self { term, notifier, size, title: None, exited: false, resumed: false, pty_fd, _master: None, keep: None, shell_pid, bottom_gravity, shift: Default::default(), notices, exits, tap, started: std::time::Instant::now() }, rx))
     }
 
     /// Exit statuses of commands that finished since the last call.
@@ -292,6 +293,17 @@ impl Terminal {
         if self.tap.wanted.swap(on, std::sync::atomic::Ordering::Relaxed) && !on {
             self.tap.lines.lock().unwrap().clear();
         }
+    }
+
+    /// A shell picked up still running first sends its whole history again. That isn't new
+    /// output, and it takes a moment to arrive.
+    pub fn replaying(&self) -> bool {
+        self.resumed && self.started.elapsed() < std::time::Duration::from_secs(3)
+    }
+
+    /// Goes up whenever the program prints something.
+    pub fn output_count(&self) -> u64 {
+        self.tap.reads.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Output lines that arrived since the last call (plain text, oldest first).
@@ -835,5 +847,29 @@ mod chrome_tests {
         assert_eq!(super::without_agent_chrome(screen, 3), vec![l("● Done: tests pass"), l("✻ Worked for 38s")]);
         let plain = vec![l("a"), l("b"), l("c"), l("d")];
         assert_eq!(super::without_agent_chrome(plain, 2), vec![l("c"), l("d")]);
+    }
+}
+
+#[cfg(test)]
+mod last_lines_timing {
+    /// cargo test --release -p t1k-terminal last_lines_timing -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn all_tabs() {
+        let terms: Vec<_> = (0..22)
+            .map(|i| {
+                let (t, _rx) = super::Terminal::spawn(super::SpawnOptions { command: Some(vec!["/bin/cat".into()]), working_directory: None, env: Default::default(), tab_id: format!("t{i}"), start_at_bottom: false, restore: None, kitty_keyboard: false, daemon: None }).unwrap();
+                t.term.lock().resize(alacritty_terminal::term::test::TermSize::new(220, 60));
+                for l in 0..3000 {
+                    t.feed(format!("\x1b[32m{i} line {l} {}\x1b[0m\r\n", "word ".repeat(30)).as_bytes());
+                }
+                t
+            })
+            .collect();
+        for _ in 0..3 {
+            let at = std::time::Instant::now();
+            let n: usize = terms.iter().map(|t| t.last_lines(80).len()).sum();
+            println!("{n} lines in {:?}", at.elapsed());
+        }
     }
 }

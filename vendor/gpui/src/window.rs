@@ -3302,6 +3302,18 @@ impl Window {
         bounds
     }
 
+    /// T1K patch: start the window's frame timer again if it's visible but no frame has been
+    /// asked for in a while, and say why. Call it about once a second.
+    pub fn revive_frames(&self) -> Option<&'static str> {
+        self.platform_window
+            .revive_frames(self.last_input_timestamp.get().elapsed())
+    }
+
+    /// T1K patch: stop the frame timer, to test `revive_frames`.
+    pub fn debug_stop_frames(&self) {
+        self.platform_window.debug_stop_frames()
+    }
+
     /// T1K patch: the topmost hitbox at a point in the frame being drawn, for elements that
     /// need to know whether something painted later covers them. Valid during paint.
     pub fn topmost_hitbox_at(&self, position: Point<Pixels>) -> Option<HitboxId> {

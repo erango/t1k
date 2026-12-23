@@ -54,7 +54,8 @@ impl Daemon {
             Some(f) => cmd.stderr(f),
             None => cmd.stderr(std::process::Stdio::null()),
         };
-        // Its own session, so whatever ends the app (a force quit, a crash) doesn't reach it.
+        // Its own session, so a crash or kill of the app doesn't reach it. macOS's Force Quit
+        // does: it ends the app's whole coalition, which children stay in whatever they do.
         unsafe {
             cmd.pre_exec(|| {
                 libc::setsid();

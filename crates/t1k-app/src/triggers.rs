@@ -22,6 +22,27 @@ use crate::workspace::Workspace;
 const IGNORE_AFTER_TYPING: Duration = Duration::from_secs(2);
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 const RATE_MAX: usize = 5;
+/// How often a terminal with new output has its screen read.
+const SCREEN_EVERY: Duration = Duration::from_millis(500);
+
+/// A terminal's last screen read.
+#[derive(Clone, Copy)]
+struct ScreenRead {
+    /// Its output count then.
+    count: u64,
+    at: Instant,
+    /// Nothing had arrived since the read before, so the screen showed everything.
+    settled: bool,
+}
+
+impl ScreenRead {
+    /// The read to do now, or None when the screen can't have changed. New output is read
+    /// twice: the first time it may still be on its way to the screen.
+    fn next(last: Option<ScreenRead>, count: u64, at: Instant) -> Option<ScreenRead> {
+        let same = last.is_some_and(|l| l.count == count);
+        (!same || !last.is_some_and(|l| l.settled)).then_some(ScreenRead { count, at, settled: same })
+    }
+}
 
 /// Every action a trigger can take: (kind, what it's called, what its argument is).
 pub const ACTIONS: &[(&str, &str, &str)] = &[
@@ -254,6 +275,8 @@ pub struct TrigState {
     seen: HashMap<gpui::EntityId, HashMap<String, Instant>>,
     /// Terminals whose screen has been read once (what was there then is old).
     primed: HashSet<gpui::EntityId>,
+    /// Each terminal's last screen read; a quiet one isn't read again.
+    read_at: HashMap<gpui::EntityId, ScreenRead>,
     /// When the screens were last read for triggers.
     screen_at: Option<Instant>,
     /// Last agent state seen per tab: (status kind, watching), to notice changes.
@@ -314,7 +337,7 @@ impl Workspace {
             self.trig.watching_lines = want_lines;
         }
         self.trig_regexes();
-        let screen_now = self.trig.screen_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+        let screen_now = self.trig.screen_at.is_none_or(|t| t.elapsed() >= SCREEN_EVERY);
         if screen_now {
             self.trig.screen_at = Some(Instant::now());
         }
@@ -465,7 +488,24 @@ impl Workspace {
     fn new_lines(&mut self, view: &gpui::Entity<t1k_terminal::TerminalView>, screen_too: bool, cx: &mut Context<Self>) -> Vec<String> {
         let term = &view.read(cx).terminal;
         let streamed = term.take_lines();
-        // The screen is read twice a second, not every tick: every terminal, every pane.
+        // Its history coming back after a restart isn't new output.
+        if term.replaying() {
+            return Vec::new();
+        }
+        let id = view.entity_id();
+        let (count, now) = (term.output_count(), Instant::now());
+        let last = self.trig.read_at.get(&id).copied();
+        let read = ScreenRead::next(last, count, now).filter(|_| screen_too);
+        let screen_too = read.is_some();
+        if let Some(read) = read {
+            self.trig.read_at.insert(id, read);
+            // What was on screen meanwhile stayed there: its lines are as fresh as before.
+            if let (Some(ScreenRead { at, .. }), Some(seen)) = (last, self.trig.seen.get_mut(&id)) {
+                let gap = (now - at).saturating_sub(SCREEN_EVERY);
+                seen.values_mut().for_each(|t| *t += gap);
+            }
+        }
+        // The screen is read at most twice a second, and only after new output.
         let screen = if screen_too { term.last_lines(80) } else { Vec::new() };
         if streamed.is_empty() && screen.is_empty() {
             return Vec::new();
@@ -473,7 +513,6 @@ impl Workspace {
         // The first screen read of a terminal takes what's there as old.
         let first = screen_too && self.trig.primed.insert(view.entity_id());
         let seen = self.trig.seen.entry(view.entity_id()).or_default();
-        let now = Instant::now();
         let on_screen: HashSet<&str> = screen.iter().map(|l| l.trim()).collect();
         // Forget lines that left the screen a while ago, so the same text later fires again.
         if screen_too {
@@ -907,6 +946,16 @@ pub fn starters() -> Vec<TriggerCfg> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quiet_screen_is_read_twice_then_left_alone() {
+        let t = Instant::now();
+        let a = ScreenRead::next(None, 5, t).unwrap();
+        let b = ScreenRead::next(Some(a), 5, t).expect("once more, for output still being drawn");
+        assert!(ScreenRead::next(Some(b), 5, t).is_none());
+        let c = ScreenRead::next(Some(b), 6, t).expect("new output");
+        assert!(ScreenRead::next(Some(c), 6, t).is_some());
+    }
 
     #[test]
     fn fills_groups_and_names_actions() {

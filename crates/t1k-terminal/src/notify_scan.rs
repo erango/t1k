@@ -30,6 +30,8 @@ pub enum Seen {
 pub struct LineTap {
     pub wanted: std::sync::atomic::AtomicBool,
     pub lines: std::sync::Mutex<std::collections::VecDeque<String>>,
+    /// Goes up with every read, so a quiet terminal can be told apart.
+    pub reads: std::sync::atomic::AtomicU64,
 }
 
 /// Lines kept between two looks; output faster than that drops the oldest.
@@ -256,6 +258,9 @@ pub struct ScanReader {
 impl Read for ScanReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.file.read(buf)?;
+        if n > 0 {
+            self.tap.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         // Cheap check first: no ESC in the chunk and nothing pending means nothing to do.
         if n > 0 && (!matches!(self.scan.state, State::Ground) || buf[..n].contains(&0x1b)) {
             self.scan.feed(&buf[..n], &mut self.found);

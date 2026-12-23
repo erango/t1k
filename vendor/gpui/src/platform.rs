@@ -499,6 +499,12 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn draw(&self, scene: &Scene);
     fn completed_frame(&self) {}
+    /// T1K patch: see `Window::revive_frames`.
+    fn revive_frames(&self, _typed_ago: std::time::Duration) -> Option<&'static str> {
+        None
+    }
+    /// T1K patch: see `Window::debug_stop_frames`.
+    fn debug_stop_frames(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
 
     // macOS specific methods
