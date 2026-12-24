@@ -6,8 +6,8 @@ examples removed and three changes, each marked "T1K patch":
 - `gpui/src/platform/mac/metal_renderer.rs`: the Metal layer's `nextDrawable` may time out.
   Without that, a stalled WindowServer or GPU freezes the main thread for good.
   Upstream fix: https://github.com/zed-industries/zed/pull/67486
-- `gpui/src/window.rs`: `Window::topmost_hitbox_at`, so a spinner can tell during paint
-  whether a menu or dialog covers it (spinners turn as Core Animation layers above the
+- `gpui/src/window.rs`: `Window::topmost_hitbox_at` and `tooltip_covers`, so a spinner can tell during paint
+  whether a menu, dialog or tooltip covers it (spinners turn as Core Animation layers above the
   Metal layer, see `crates/t1k-app/src/spin.rs`).
 - `gpui/src/platform/mac/window.rs` (and `platform.rs`, `window.rs`): `Window::revive_frames`
   restarts the display link when a visible window has stopped getting frames.

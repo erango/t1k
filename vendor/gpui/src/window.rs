@@ -3314,6 +3314,14 @@ impl Window {
         self.platform_window.debug_stop_frames()
     }
 
+    /// T1K patch: whether the tooltip showing in the frame being drawn covers part of `bounds`.
+    /// Tooltips have no hitbox, so `topmost_hitbox_at` doesn't see them. Valid during paint.
+    pub fn tooltip_covers(&self, bounds: Bounds<Pixels>) -> bool {
+        self.tooltip_bounds
+            .as_ref()
+            .is_some_and(|t| t.bounds.intersects(&bounds))
+    }
+
     /// T1K patch: the topmost hitbox at a point in the frame being drawn, for elements that
     /// need to know whether something painted later covers them. Valid during paint.
     pub fn topmost_hitbox_at(&self, position: Point<Pixels>) -> Option<HitboxId> {

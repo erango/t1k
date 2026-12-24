@@ -7,7 +7,7 @@
 //! Each layer carries an endless rotation that the system compositor runs, so it turns at the
 //! display's full rate for no app CPU. GPUI only moves layers when a frame happens anyway.
 //!
-//! A spinner covered by something painted after it (a menu, a dialog's backdrop) or scrolled
+//! A spinner covered by something painted after it (a menu, a dialog's backdrop, a tooltip) or scrolled
 //! out of its clip gets no layer: GPUI draws it holding still instead, under whatever covers it.
 
 use std::time::Instant;
@@ -44,9 +44,9 @@ pub fn spinner(color: Hsla, started: Instant, r: f32) -> gpui::Canvas<Hitbox> {
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, hitbox, window, _: &mut App| {
             let c = bounds.center();
-            // Covered by something painted later (a menu, a dialog's dimmed backdrop): GPUI
+            // Covered by something painted later (a menu, a dialog's dimmed backdrop, a tooltip): GPUI
             // draws it holding still, so whatever covers it draws over it as before.
-            if window.topmost_hitbox_at(c) != Some(hitbox.id) {
+            if window.topmost_hitbox_at(c) != Some(hitbox.id) || window.tooltip_covers(bounds) {
                 let turn = (started.elapsed().as_secs_f64() % TURN_SECS / TURN_SECS) as f32 * std::f32::consts::TAU;
                 still_arc(window, c, r, turn, color);
                 return;
