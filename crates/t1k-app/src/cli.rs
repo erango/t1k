@@ -26,6 +26,13 @@ pub fn run(args: &[String]) -> bool {
             }
             true
         }
+        // A short-lived copy of the app that starts the daemon (see `daemon_start`).
+        Some("daemon-start") => {
+            if let (Some(dir), Some(log)) = (args.get(2), args.get(3)) {
+                crate::daemon_start::run(std::path::Path::new(dir), std::path::Path::new(log));
+            }
+            true
+        }
         Some("statusline") => {
             statusline(&args[2..]);
             true

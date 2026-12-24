@@ -2,6 +2,7 @@
 
 mod actions;
 mod history;
+mod daemon_start;
 mod tab_search;
 mod demo;
 mod watchdog;

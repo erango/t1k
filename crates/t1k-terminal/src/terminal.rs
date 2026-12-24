@@ -219,9 +219,12 @@ impl Terminal {
         let bottom_gravity = opts.start_at_bottom;
 
         if let Some(daemon) = opts.daemon.clone() {
+            // The daemon has launchd's environment, not the app's, so the shell's comes along whole.
+            let mut full: HashMap<String, String> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+            full.extend(env.clone());
             let spawn = crate::daemon::Spawn {
                 cwd: opts.working_directory.clone(),
-                env: env.clone(),
+                env: full,
                 command: opts.command.clone(),
                 start_at_bottom: opts.start_at_bottom,
                 restore: restore.as_ref().map(|r| String::from_utf8_lossy(r).into_owned()),

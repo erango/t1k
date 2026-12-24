@@ -117,7 +117,7 @@ pub fn daemon() -> Option<std::sync::Arc<t1k_terminal::remote::Daemon>> {
         let off = crate::demo::on() || std::env::var("T1K_DAEMON").is_ok_and(|v| v == "off" || v == "0");
         if !off {
             if let (Some(dir), Ok(exe)) = (session::support_dir(), std::env::current_exe()) {
-                match t1k_terminal::remote::Daemon::connect(&dir, &exe) {
+                match t1k_terminal::remote::Daemon::connect(&dir, &exe, crate::daemon_start::bundle_of(&exe).as_deref()) {
                     Ok(d) => h.daemon = Some(std::sync::Arc::new(d)),
                     Err(e) => log::error!("session daemon: {e}; shells run in the app"),
                 }
@@ -189,7 +189,7 @@ fn relaunch_after_exit() {
     let Ok(exe) = std::env::current_exe() else { return };
     // In the app bundle, `open` the bundle (Contents/MacOS/t1k → T1K.app); a dev build runs
     // the binary again.
-    let bundle = exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|e| e == "app")).map(|a| a.to_path_buf());
+    let bundle = crate::daemon_start::bundle_of(&exe);
     let pid = std::process::id().to_string();
     let mut cmd = std::process::Command::new("/bin/sh");
     let script = r#"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; if [ -n "$3" ]; then open "$3"; else "$2" & fi"#;

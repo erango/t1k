@@ -38,19 +38,28 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// The daemon for `dir`, started with `exe daemon <dir>` if none answers.
-    pub fn connect(dir: &Path, exe: &Path) -> io::Result<Daemon> {
+    /// The daemon for `dir`, started if none answers: through a short-lived copy of the app's
+    /// `bundle`, out of Force Quit's reach, or else as this process's child (`exe daemon <dir>`).
+    pub fn connect(dir: &Path, exe: &Path, bundle: Option<&Path>) -> io::Result<Daemon> {
         let d = Daemon { sock: crate::daemon::socket_path(dir) };
         match d.request(&Request::Hello) {
             Ok(r) if r.protocol == PROTOCOL => return Ok(d),
             Ok(r) => return Err(io::Error::other(format!("session daemon speaks protocol {}, not {PROTOCOL}", r.protocol))),
             Err(_) => {}
         }
+        let log = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Logs/T1K"));
+        let log = log.and_then(|l| std::fs::create_dir_all(&l).ok().map(|_| l.join("daemon.log")));
+        if let (Some(bundle), Some(log)) = (bundle, &log) {
+            let opened = std::process::Command::new("/usr/bin/open").args(["-g", "-j", "-n", "-a"]).arg(bundle).args(["--args", "daemon-start"]).arg(dir).arg(log).status();
+            if opened.is_ok_and(|s| s.success()) && d.answers_within(Duration::from_secs(4)) {
+                return Ok(d);
+            }
+            log::warn!("session daemon: couldn't start it on its own; a force quit would end the tabs' shells");
+        }
         let mut cmd = std::process::Command::new(exe);
         cmd.arg("daemon").arg(dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
         // Its log, next to the app's.
-        let log = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Logs/T1K"));
-        match log.and_then(|l| std::fs::create_dir_all(&l).ok().and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(l.join("daemon.log")).ok())) {
+        match log.and_then(|l| std::fs::OpenOptions::new().create(true).append(true).open(l).ok()) {
             Some(f) => cmd.stderr(f),
             None => cmd.stderr(std::process::Stdio::null()),
         };
@@ -63,16 +72,23 @@ impl Daemon {
             });
         }
         let mut child = cmd.spawn()?;
+        if d.answers_within(Duration::from_secs(3)) {
+            // It lives on its own; reap it if it ever exits while the app runs.
+            std::thread::spawn(move || child.wait());
+            return Ok(d);
+        }
+        Err(io::Error::new(io::ErrorKind::TimedOut, "the session daemon didn't start"))
+    }
+
+    fn answers_within(&self, wait: Duration) -> bool {
         let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(3) {
-            if d.request(&Request::Hello).is_ok() {
-                // It lives on its own; reap it if it ever exits while the app runs.
-                std::thread::spawn(move || child.wait());
-                return Ok(d);
+        while start.elapsed() < wait {
+            if self.request(&Request::Hello).is_ok() {
+                return true;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        Err(io::Error::new(io::ErrorKind::TimedOut, "the session daemon didn't start"))
+        false
     }
 
     fn send(&self, req: &Request) -> io::Result<UnixStream> {
