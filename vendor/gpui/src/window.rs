@@ -3322,6 +3322,49 @@ impl Window {
             .is_some_and(|t| t.bounds.intersects(&bounds))
     }
 
+    /// T1K patch: how much has been painted so far in the frame being drawn. Two of these, taken
+    /// around an element's paint, are the range `picture` takes once the frame is showing.
+    pub fn painted(&self) -> usize {
+        self.next_frame.scene.len()
+    }
+
+    /// T1K patch: a copy of what was painted in `range` of the frame that's showing.
+    pub fn picture(&self, range: Range<usize>) -> crate::Picture {
+        self.rendered_frame.scene.picture(range)
+    }
+
+    /// T1K patch: paint a picture taken of `from`, stretched to `to` and faded.
+    pub fn paint_picture(
+        &mut self,
+        picture: &crate::Picture,
+        from: Bounds<Pixels>,
+        to: Bounds<Pixels>,
+        opacity: f32,
+    ) {
+        self.with_warp(from, to, opacity, |window| {
+            window.next_frame.scene.paint_picture(picture)
+        })
+    }
+
+    /// T1K patch: whatever `f` paints is moved and stretched from `from` to `to`, and faded.
+    /// Hitboxes stay where they were laid out.
+    pub fn with_warp<R>(
+        &mut self,
+        from: Bounds<Pixels>,
+        to: Bounds<Pixels>,
+        opacity: f32,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint();
+        let k = self.scale_factor();
+        let clip = self.content_mask().bounds.scale(k);
+        let warp = crate::scene::Warp::new(from.scale(k), to.scale(k), opacity, clip);
+        let outer = self.next_frame.scene.warp.replace(warp);
+        let r = f(self);
+        self.next_frame.scene.warp = outer;
+        r
+    }
+
     /// T1K patch: the topmost hitbox at a point in the frame being drawn, for elements that
     /// need to know whether something painted later covers them. Valid during paint.
     pub fn topmost_hitbox_at(&self, position: Point<Pixels>) -> Option<HitboxId> {

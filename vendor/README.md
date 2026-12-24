@@ -1,7 +1,7 @@
 # Vendored crates
 
 `gpui/` is GPUI 0.2.2 from crates.io (Apache-2.0, see `gpui/LICENSE-APACHE`) with its
-examples removed and three changes, each marked "T1K patch":
+examples removed and four changes, each marked "T1K patch":
 
 - `gpui/src/platform/mac/metal_renderer.rs`: the Metal layer's `nextDrawable` may time out.
   Without that, a stalled WindowServer or GPU freezes the main thread for good.
@@ -11,3 +11,6 @@ examples removed and three changes, each marked "T1K patch":
   Metal layer, see `crates/t1k-app/src/spin.rs`).
 - `gpui/src/platform/mac/window.rs` (and `platform.rs`, `window.rs`): `Window::revive_frames`
   restarts the display link when a visible window has stopped getting frames.
+- `gpui/src/scene.rs` and `window.rs`: `Window::picture`, `paint_picture` and `with_warp`, to paint
+  again what an element painted, stretched and faded (a closing tab's row, see
+  `crates/t1k-app/src/power.rs`).

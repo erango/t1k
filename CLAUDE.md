@@ -39,6 +39,7 @@ python3 scripts/make_icon.py      # regenerate icons and brand images from the p
 - **Windows** (`windows.rs`, canvas v3-aq): each window is a `Workspace`; what's the app's lives in the hub there (the hook socket, session.json as a list of windows, the Needs-you queue across windows, plan usage, clicked banners, the order windows are asked at quit). A workspace never reads session.json or the socket itself: `save()` hands its session to the hub, and `tick` takes the hook messages for its own tabs.
 - **⌘P ranking** (`tab_search.rs`, canvas v3-bm): open and closed tabs share one list, ordered by where the words match (exact, title, names, text, letters only), then open before closed. A new thing to find tabs by is a field in `Workspace::tab_doc` and `history::Card::doc`.
 - **Quick terminal** (`quick.rs`, canvas v3-ay): a GPUI pop-up window showing a tab's real `TerminalView`. One view can't be drawn in two windows, so `split.rs` draws a placeholder while `quick::shows(view)`; anything that changes what the panel shows must repaint the workspace windows too. The global shortcut is a Carbon hot key in `platform.rs` that only sets a flag; a loop in `main.rs` turns it into `quick::toggle`.
+- **Closing a tab** (`power.rs`, canvas v3-bn C): the tab goes at once; a picture of its row (`Window::picture`, a gpui patch) squashes to a line and a dot in a gap in the list, which then closes. Everything in the sidebar list and rail is wrapped in `power::part` / `row` so there's a picture to take; a new kind of row there needs it too.
 - **Overlays** occlude what's under them. A new overlay is a variant of `overlay::Overlay`, its key handling in `overlay_key`, and its render arm in `overlay::render`.
 - **Design.** Follow the canvas: Mercury tokens, quiet by default, color only for states that need a person (amber needs-you, red error, mercury unread). Rows never change height on hover. Add a board to the canvas before building anything visual that the canvas doesn't cover.
 
@@ -85,6 +86,7 @@ Debug environment variables (all read at launch):
 | `T1K_DEBUG_PANEL_WIDTH=<pt>` | Opens the right-hand panel as if its edge had been dragged to that width (at least 380) |
 | `T1K_DEBUG_QUERY=<text>` | Types that into ⌘P / ⌘⇧P (with `T1K_DEBUG_OVERLAY=switcher\|palette`) |
 | `T1K_DEBUG_OVERLAY=switcher-closed` | ⌘P on its Closed chip (tab history, canvas v3-bi). History lives in `history/cards.jsonl` (one card per line) and `history/<id>.gz` under the support folder; write made-up cards there in a test HOME. `T1K_DEBUG_REOPEN=<card id>` reopens one at launch |
+| `T1K_DEBUG_CLOSE=<title>[\|<title>…][,undo][,at:<ms>]` | 2.5 s after launch closes the tabs whose titles start that way (`group:<title>`: that tab's group), and with `undo` brings them back 1.5 s later. `at` stops the animation at that moment, for screenshots |
 | `T1K_DEBUG_BACKGROUND=1` | Opens the window without taking focus, so screenshots don't steal your typing; capture it by window id (`screencapture -l <id>`) |
 
 Run against an isolated HOME so your real session and config stay untouched, e.g.

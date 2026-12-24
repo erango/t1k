@@ -14,6 +14,8 @@ use crate::workspace::Workspace;
 
 const CARD_W: f32 = 380.;
 const ROW_GAP: f32 = 2.;
+/// Between groups.
+const LIST_GAP: f32 = 14.;
 /// What "quiet" means, shown on hover of the quiet labels.
 const QUIET_HELP: &str = "Quiet tabs have nothing running and nothing new: idle shells and finished sessions you've already seen. Click to show them.";
 const INSET: f32 = 8.;
@@ -59,7 +61,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         .pb(px(12.))
         .flex()
         .flex_col()
-        .gap(px(14.));
+        .gap(px(LIST_GAP));
 
     // Sticky header: the group whose header has scrolled off while its tabs still show keeps a
     // copy pinned at the top, pushed up by the next group's header. Bounds are last frame's.
@@ -78,8 +80,15 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
 
     // Pinned tabs (canvas v3-bk): above every group while Active only is on, whatever their
     // state. Headed like a group, without its color line or fold.
+    // The groups shown, so rows (and groups) switching off know where they were.
+    let side = crate::power::Side::Full;
+    let blocks: Vec<String> = pins.first().map(|_| String::new()).into_iter().chain(groups.iter().map(|(k, _)| k.display().to_string())).collect();
+    list = list.children(ws.power.gone_blocks(side, None, &blocks, LIST_GAP));
     if !pins.is_empty() {
-        let mut block = div().flex().flex_col().child(
+        let none = std::path::Path::new("");
+        let ids: Vec<&str> = pins.iter().map(|&i| ws.tabs[i].id.as_str()).collect();
+        let mut gaps = ws.power.gaps(side, none, &ids);
+        let mut block = div().flex().flex_col().child(crate::power::part(ws, side, none, 0.,
             div()
                 .h(px(26.))
                 .mx(px(INSET))
@@ -93,11 +102,12 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 // In the group icon's slot, so "Pinned" lines up with the group names.
                 .child(div().w(px(ws.config.interface.icon_size(false))).flex_none().flex().justify_center().child(crate::icons::pin(ui.text_tertiary, 12.)))
                 .child("Pinned"),
-        );
+        ));
+        block = block.children(gaps.take(None));
         for &ix in &pins {
-            block = block.child(row(ws, ix, cx));
+            block = block.child(row(ws, none, ix, cx)).children(gaps.take(Some(&ws.tabs[ix].id)));
         }
-        list = list.child(block);
+        list = list.child(block).children(ws.power.gone_blocks(side, Some(none), &blocks, LIST_GAP));
     }
 
     for (key, tabs) in groups {
@@ -114,25 +124,32 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             let a = if ws.theme.is_dark() { 0.5 } else { 0.55 };
             group = group.child(div().absolute().left(px(LINE_X)).top(px(28.)).bottom_0().w(px(2.)).rounded(px(1.)).bg(c.opacity(a)));
         }
-        group = group.child(group_header(ws, &key, &tabs, false, cx));
+        group = group.child(crate::power::part(ws, side, &key, 0., group_header(ws, &key, &tabs, false, cx)));
+        let quiet: Vec<usize> = if folded { Vec::new() } else { tabs.iter().copied().filter(|&i| ws.is_quiet(i)).collect() };
+        // Mixed groups fold their quiet tabs into one "+N quiet" row.
+        let fold = !folded && !all_quiet && !ws.show_quiet.contains(&key) && quiet.len() >= 2;
+        let rows: Vec<&str> = tabs
+            .iter()
+            .filter(|&&i| if folded { i == ws.active } else { !(fold && quiet.contains(&i)) })
+            .map(|&i| ws.tabs[i].id.as_str())
+            .collect();
+        let mut gaps = ws.power.gaps(side, &key, &rows);
+        group = group.children(gaps.take(None));
         // A folded group still shows the tab you're on (say, picked from ⌘P), on its own under
         // the header: the selected tab is never hidden, and the group stays folded.
         if folded && has_active {
-            group = group.child(row(ws, ws.active, cx));
+            group = group.child(row(ws, &key, ws.active, cx)).children(gaps.take(Some(&ws.tabs[ws.active].id)));
         }
         if !folded {
-            // Mixed groups fold their quiet tabs into one "+N quiet" row.
-            let quiet: Vec<usize> = tabs.iter().copied().filter(|&i| ws.is_quiet(i)).collect();
-            let fold = !all_quiet && !ws.show_quiet.contains(&key) && quiet.len() >= 2;
             for &ix in &tabs {
                 if fold && quiet.contains(&ix) {
                     continue;
                 }
-                group = group.child(row(ws, ix, cx));
+                group = group.child(row(ws, &key, ix, cx)).children(gaps.take(Some(&ws.tabs[ix].id)));
             }
             if fold {
                 let gk = key.clone();
-                group = group.child(
+                group = group.child(crate::power::part(ws, side, &key, ROW_GAP,
                     quiet_row(ui, k, title_x(ws), format!("quiet-{}", key.display()))
                         .tooltip(crate::tooltip::text(ui, QUIET_HELP))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -146,14 +163,14 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                                 quiet.iter().map(|&i| ws.tabs[i].title()).collect::<Vec<_>>().join(", "),
                             ),
                         ),
-                );
+                ));
             }
             // Recent: Claude sessions from closed tabs, folded into one quiet row.
             let recent = if filtering { Vec::new() } else { ws.recent_for(&key) };
             if !recent.is_empty() {
                 let open = ws.recent_open.contains(&key);
                 let rk = key.clone();
-                group = group.child(
+                group = group.child(crate::power::recent(ws, side, &key, 26. + ROW_GAP, ROW_GAP,
                     quiet_row(ui, k, title_x(ws), format!("recent-{}", key.display()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.recent_open.remove(&rk) {
@@ -164,23 +181,23 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .child(format!("Recently closed {}", recent.len()))
                         // The drawn caret (as on group headers): text glyphs sit off the line.
                         .child(crate::icons::caret(ui.text_disabled, open)),
-                );
+                ));
                 if open {
                     for r in recent {
                         let sid = r.session_id.clone();
-                        group = group.child(
+                        group = group.child(crate::power::part(ws, side, &key, ROW_GAP,
                             quiet_row(ui, k, title_x(ws), format!("recent-{sid}"))
                                 .h(px(28.))
                                 .hover(move |d| d.bg(ui.sidebar_hover).text_color(ui.text_primary))
                                 .on_click(cx.listener(move |this, _, window, cx| this.reopen_recent(&sid, window, cx)))
                                 .child(div().flex_1().min_w_0().truncate().child(r.title.clone()))
                                 .child(div().flex_none().text_size(px(11. * k)).child(format!("↺ {}", ago(r.ended_at)))),
-                        );
+                        ));
                     }
                 }
             }
         }
-        list = list.child(group);
+        list = list.child(group).children(ws.power.gone_blocks(side, Some(&key), &blocks, LIST_GAP));
     }
     // Active only: one quiet line for what it hides, with a way back.
     if filtering {
@@ -357,6 +374,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .child(list)
                 // The selected row's outline, under the sticky header (and the toasts after it).
                 .children(crate::outline::render(ws, ws.sidebar_shown(), ws.window_inactive, crate::outline::Part::Sidebar))
+                .children(crate::power::overlay(ws, side))
                 .children(sticky.map(|(key, tabs, dy)| {
                 div()
                     .absolute()
@@ -751,7 +769,7 @@ fn icon_slot(ws: &Workspace, key: &std::path::Path, sticky: bool, cx: &mut Conte
     }
 }
 
-fn row(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
+fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
     let k = ws.config.interface.text_scale();
     let ui = ws.ui;
     let tab = &ws.tabs[ix];
@@ -1026,13 +1044,15 @@ fn row(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
         const R: f32 = 8.;
         // Where the row is this frame, for the selected-tab outline (canvas v3-as).
         let at = ws.selected_row.clone();
+        let (moving, coming) = (ws.power.moving(), ws.power.switching_on(&tab.id));
         let (reveal, scroll, glide) = (ws.reveal_row.clone(), ws.sidebar_scroll.clone(), ws.sidebar_glide.clone());
         el = el
             .child(
                 gpui::canvas(
                     move |b, window, _| {
-                        at.set(Some(b));
-                        if reveal.take() {
+                        at.set((!coming).then_some(b));
+                        // Rows still closing up would make it scroll for where the row was.
+                        if !moving && reveal.take() {
                             reveal_row(&scroll, &glide, b, window);
                         }
                         // While gliding, draw the next frame too (render steps the offset).
@@ -1053,7 +1073,7 @@ fn row(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> AnyElement {
     } else {
         el = el.mr(px(INSET)).rounded(px(6.)).hover(move |d| d.bg(ui.sidebar_hover));
     }
-    el.into_any_element()
+    crate::power::row(ws, crate::power::Side::Full, block, &tab.id, height, ROW_GAP, el.into_any_element())
 }
 
 /// Scroll the sidebar's list so the selected row `b` (as laid out this frame) shows whole,

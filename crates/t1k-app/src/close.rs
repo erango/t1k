@@ -10,7 +10,7 @@ use t1k_agent::Status;
 use crate::workspace::Workspace;
 
 pub(crate) const SHELLS: &[&str] = &["zsh", "bash", "fish", "sh", "login", "nu", "xonsh"];
-const TOAST: Duration = Duration::from_secs(6);
+pub(crate) const TOAST: Duration = Duration::from_secs(6);
 const KEEP: usize = 20;
 
 /// Enough of a closed tab to bring it back.
@@ -164,9 +164,13 @@ impl Workspace {
         if let Some(c) = self.closed.last_mut() {
             c.history = self.last_archived.take();
         }
+        self.toast_rises();
         self.close_toast = Some((toast.unwrap_or(closed.title), Instant::now()));
         self.toast_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TOAST).await;
+            // It slides away at the end, which needs a frame to start from.
+            cx.background_executor().timer(TOAST - crate::power::TOAST_OUT).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+            cx.background_executor().timer(crate::power::TOAST_OUT).await;
             let _ = this.update(cx, |ws, cx| {
                 if ws.close_toast.as_ref().is_some_and(|(_, at)| at.elapsed() >= TOAST) {
                     ws.close_toast = None;
@@ -187,9 +191,12 @@ impl Workspace {
         while all[0].batch != 0 && self.closed.last().is_some_and(|c| c.batch == all[0].batch) {
             all.insert(0, self.closed.pop().unwrap());
         }
+        let mut ids = Vec::new();
         for c in all {
             self.reopen_one(c, window, cx);
+            ids.extend(self.tabs.last().map(|t| t.id.clone()));
         }
+        self.power_on(ids);
         self.save();
         cx.notify();
     }
@@ -292,14 +299,16 @@ pub fn confirm_row(ws: &Workspace, ix: usize, k: f32, cx: &mut Context<Workspace
 /// "Closed <title> · Undo ⌘⇧T" at the bottom of the sidebar for a few seconds.
 pub fn toast(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let ui = ws.ui;
-    let (title, _) = ws.close_toast.as_ref()?;
+    let (title, at) = ws.close_toast.as_ref()?;
+    let (opacity, below) = ws.power.toast_look(*at, TOAST)?;
     let keys = crate::keymap::display_for(&crate::actions::ReopenClosedTab, &ws.config.keys);
     Some(
         div()
             .absolute()
             .left(px(10.))
             .right(px(10.))
-            .bottom(px(10.))
+            .bottom(px(10. - below))
+            .opacity(opacity)
             .h(px(34.))
             .px(px(12.))
             .rounded(px(8.))

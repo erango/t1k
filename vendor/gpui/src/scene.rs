@@ -32,9 +32,175 @@ pub(crate) struct Scene {
     pub(crate) monochrome_sprites: Vec<MonochromeSprite>,
     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
     pub(crate) surfaces: Vec<PaintSurface>,
+    /// T1K patch: while set, everything painted is moved, scaled and faded by it.
+    pub(crate) warp: Option<Warp>,
+}
+
+/// T1K patch: scale by `s`, then move by `t` (device pixels); `clip` bounds the result.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Warp {
+    pub s: Size<f32>,
+    pub t: Point<f32>,
+    pub opacity: f32,
+    pub clip: Bounds<ScaledPixels>,
+}
+
+impl Warp {
+    /// The warp that takes `from` to `to`.
+    pub fn new(
+        from: Bounds<ScaledPixels>,
+        to: Bounds<ScaledPixels>,
+        opacity: f32,
+        clip: Bounds<ScaledPixels>,
+    ) -> Self {
+        let sx = to.size.width.0 / from.size.width.0.max(1.);
+        let sy = to.size.height.0 / from.size.height.0.max(1.);
+        Self {
+            s: Size {
+                width: sx,
+                height: sy,
+            },
+            t: point(
+                to.origin.x.0 - from.origin.x.0 * sx,
+                to.origin.y.0 - from.origin.y.0 * sy,
+            ),
+            opacity,
+            clip,
+        }
+    }
+
+    fn point(&self, p: Point<ScaledPixels>) -> Point<ScaledPixels> {
+        point(
+            ScaledPixels(p.x.0 * self.s.width + self.t.x),
+            ScaledPixels(p.y.0 * self.s.height + self.t.y),
+        )
+    }
+
+    fn bounds(&self, b: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+        Bounds {
+            origin: self.point(b.origin),
+            size: Size {
+                width: ScaledPixels(b.size.width.0 * self.s.width),
+                height: ScaledPixels(b.size.height.0 * self.s.height),
+            },
+        }
+    }
+
+    fn mask(&self, m: &ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
+        ContentMask {
+            bounds: self.bounds(m.bounds).intersect(&self.clip),
+        }
+    }
+
+    fn apply(&self, primitive: &mut Primitive) {
+        // Radii, borders and blur can't stretch one way, so they follow the smaller scale.
+        let k = self.s.width.min(self.s.height);
+        let radii = |c: &Corners<ScaledPixels>| Corners {
+            top_left: ScaledPixels(c.top_left.0 * k),
+            top_right: ScaledPixels(c.top_right.0 * k),
+            bottom_right: ScaledPixels(c.bottom_right.0 * k),
+            bottom_left: ScaledPixels(c.bottom_left.0 * k),
+        };
+        match primitive {
+            Primitive::Shadow(p) => {
+                p.bounds = self.bounds(p.bounds);
+                p.content_mask = self.mask(&p.content_mask);
+                p.corner_radii = radii(&p.corner_radii);
+                p.blur_radius = ScaledPixels(p.blur_radius.0 * k);
+                p.color = p.color.opacity(self.opacity);
+            }
+            Primitive::Quad(p) => {
+                p.bounds = self.bounds(p.bounds);
+                p.content_mask = self.mask(&p.content_mask);
+                p.corner_radii = radii(&p.corner_radii);
+                p.border_widths = Edges {
+                    top: ScaledPixels(p.border_widths.top.0 * k),
+                    right: ScaledPixels(p.border_widths.right.0 * k),
+                    bottom: ScaledPixels(p.border_widths.bottom.0 * k),
+                    left: ScaledPixels(p.border_widths.left.0 * k),
+                };
+                p.background = p.background.opacity(self.opacity);
+                p.border_color = p.border_color.opacity(self.opacity);
+            }
+            Primitive::Path(p) => {
+                p.bounds = self.bounds(p.bounds);
+                p.content_mask = self.mask(&p.content_mask);
+                for v in &mut p.vertices {
+                    v.xy_position = self.point(v.xy_position);
+                    v.content_mask = self.mask(&v.content_mask);
+                }
+                p.color = p.color.opacity(self.opacity);
+            }
+            Primitive::Underline(p) => {
+                p.bounds = self.bounds(p.bounds);
+                p.content_mask = self.mask(&p.content_mask);
+                p.thickness = ScaledPixels(p.thickness.0 * self.s.height);
+                p.color = p.color.opacity(self.opacity);
+            }
+            Primitive::MonochromeSprite(p) => {
+                p.content_mask = self.mask(&p.content_mask);
+                p.color = p.color.opacity(self.opacity);
+                if p.transformation == TransformationMatrix::unit() {
+                    p.bounds = self.bounds(p.bounds);
+                } else {
+                    // A turned icon: its own turn first, about where it was, then the warp;
+                    // `bounds` moves too, for ordering, so undo that before turning.
+                    let to = TransformationMatrix {
+                        rotation_scale: [[self.s.width, 0.], [0., self.s.height]],
+                        translation: [self.t.x, self.t.y],
+                    };
+                    let back = TransformationMatrix {
+                        rotation_scale: [[1. / self.s.width, 0.], [0., 1. / self.s.height]],
+                        translation: [-self.t.x / self.s.width, -self.t.y / self.s.height],
+                    };
+                    p.bounds = self.bounds(p.bounds);
+                    p.transformation = to.compose(p.transformation).compose(back);
+                }
+            }
+            Primitive::PolychromeSprite(p) => {
+                p.bounds = self.bounds(p.bounds);
+                p.content_mask = self.mask(&p.content_mask);
+                p.corner_radii = radii(&p.corner_radii);
+                p.opacity *= self.opacity;
+            }
+            Primitive::Surface(p) => {
+                p.bounds = self.bounds(p.bounds);
+                p.content_mask = self.mask(&p.content_mask);
+            }
+        }
+    }
+}
+
+/// T1K patch: what one element painted, kept to paint again after it's gone.
+pub struct Picture {
+    ops: Vec<PaintOperation>,
 }
 
 impl Scene {
+    pub fn picture(&self, range: Range<usize>) -> Picture {
+        let ops = self.paint_operations.get(range).unwrap_or_default();
+        Picture {
+            ops: ops
+                .iter()
+                .map(|op| match op {
+                    PaintOperation::Primitive(p) => PaintOperation::Primitive(p.clone()),
+                    PaintOperation::StartLayer(b) => PaintOperation::StartLayer(*b),
+                    PaintOperation::EndLayer => PaintOperation::EndLayer,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn paint_picture(&mut self, picture: &Picture) {
+        for op in &picture.ops {
+            match op {
+                PaintOperation::Primitive(p) => self.insert_primitive(p.clone()),
+                PaintOperation::StartLayer(b) => self.push_layer(*b),
+                PaintOperation::EndLayer => self.pop_layer(),
+            }
+        }
+    }
+
     pub fn clear(&mut self) {
         self.paint_operations.clear();
         self.primitive_bounds.clear();
@@ -46,6 +212,7 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.warp = None;
     }
 
     pub fn len(&self) -> usize {
@@ -53,6 +220,7 @@ impl Scene {
     }
 
     pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
+        let bounds = self.warp.map_or(bounds, |w| w.bounds(bounds));
         let order = self.primitive_bounds.insert(bounds);
         self.layer_stack.push(order);
         self.paint_operations
@@ -66,6 +234,9 @@ impl Scene {
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let mut primitive = primitive.into();
+        if let Some(warp) = self.warp {
+            warp.apply(&mut primitive);
+        }
         let clipped_bounds = primitive
             .bounds()
             .intersect(&primitive.content_mask().bounds);

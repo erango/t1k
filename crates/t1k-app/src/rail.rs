@@ -225,18 +225,25 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     // Pinned tabs first (canvas v3-bk), under a pin instead of a group mark; the empty key
     // stands for them, since no group has it.
     let pins = ws.sidebar_pins();
+    let groups = ws.sidebar_groups();
     let pinned = (!pins.is_empty()).then(|| (std::path::PathBuf::new(), pins));
-    for (key, tabs) in pinned.into_iter().chain(ws.sidebar_groups()) {
+    let side = crate::power::Side::Rail;
+    let blocks: Vec<String> = pinned.iter().map(|(k, _)| k).chain(groups.iter().map(|(k, _)| k)).map(|k| k.display().to_string()).collect();
+    col = col.children(ws.power.gone_blocks(side, None, &blocks, 12.));
+    for (key, tabs) in pinned.into_iter().chain(groups) {
         let is_pins = key.as_os_str().is_empty();
         let color = ws.group_color(&key).filter(|_| !is_pins);
         let mut g = div().relative().w_full().flex().flex_col().items_center();
         // The group's icon, or a short bar in its color; the same line as the sidebar runs
         // down its tabs.
-        g = g.child(div().h(px(16.)).flex().items_center().map(|d| match ws.group_icons.get(&key) {
+        g = g.child(crate::power::part(ws, side, &key, 0., div().h(px(16.)).flex_none().flex().items_center().map(|d| match ws.group_icons.get(&key) {
             _ if is_pins => d.child(crate::icons::pin(ui.text_tertiary, 13.)).into_any_element(),
             Some(i) => d.child(crate::custom_icon::mark(i, ui, 16., 13.)).into_any_element(),
             None => d.child(div().w(px(12.)).h(px(2.)).rounded(px(1.)).bg(color.unwrap_or(ui.text_disabled))).into_any_element(),
-        }));
+        })));
+        let ids: Vec<&str> = tabs.iter().map(|&i| ws.tabs[i].id.as_str()).collect();
+        let mut gaps = ws.power.gaps(side, &key, &ids);
+        g = g.children(gaps.take(None));
         if let Some(c) = color {
             let a = if ws.theme.is_dark() { 0.5 } else { 0.55 };
             g = g.child(div().absolute().left(px(3.)).top(px(18.)).bottom_0().w(px(2.)).rounded(px(1.)).bg(c.opacity(a)));
@@ -254,8 +261,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 _ => None,
             };
             let working = t.status() == Some(&Status::Working);
-            g = g.child(
-                div()
+            let row = div()
                     .id(SharedString::from(format!("rail-{}", t.id)))
                     .group(SharedString::from(format!("railrow-{}", t.id)))
                     .relative()
@@ -303,10 +309,10 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             .when(working && dot.is_none(), |d| {
                                 d.child(div().absolute().right(px(-4.)).bottom(px(-4.)).child(crate::sidebar::spinner_sized(ui.status_working, started, 4.)))
                             }),
-                    ),
-            );
+                    );
+            g = g.child(crate::power::row(ws, side, &key, &t.id, 28., 0., row.into_any_element())).children(gaps.take(Some(&t.id)));
         }
-        col = col.child(g);
+        col = col.child(g).children(ws.power.gone_blocks(side, Some(&key), &blocks, 12.));
     }
     div()
         .id("rail")
@@ -348,7 +354,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::JumpToNeeds), cx))
                 .child(needs.to_string())
         }))
-        .child(col)
+        .child(div().relative().flex_1().min_h_0().flex().flex_col().child(col).children(crate::power::overlay(ws, side)))
         .child(edge(ws, cx))
         .into_any_element()
 }

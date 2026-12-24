@@ -411,6 +411,8 @@ pub struct Workspace {
     pub overview_prev: HashMap<String, usize>,
     pub close_toast: Option<(String, Instant)>,
     pub toast_task: Option<gpui::Task<()>>,
+    /// Closed rows switching off, and undone ones switching on (canvas v3-bn C).
+    pub power: crate::power::Power,
     /// A tab whose × asked "Stop <program>?" in its row.
     /// Broadcast input (canvas v3-aw): the receiving set while it's on.
     pub broadcast: Option<crate::broadcast::Broadcast>,
@@ -652,6 +654,7 @@ impl Workspace {
             overview_prev: HashMap::new(),
             close_toast: None,
             toast_task: None,
+            power: Default::default(),
             broadcast: None,
             broadcast_picking: None,
             broadcast_resume: None,
@@ -1207,6 +1210,30 @@ impl Workspace {
             this.panel.open = true;
             this.panel.tab = crate::context_ui::PanelTab::Context;
         }
+        // T1K_DEBUG_CLOSE=<title>[|<title>…][,undo][,at:<ms>]: 2.5 s after launch closes the tabs
+        // whose titles start that way (group:<title> closes that tab's group), and with `undo`
+        // brings them back 1.5 s later. `at` stops the animation at that moment.
+        if let Ok(v) = std::env::var("T1K_DEBUG_CLOSE") {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(2500)).await;
+                let _ = this.update_in(cx, |ws, window, cx| {
+                    for want in v.split(',').next().unwrap_or_default().split('|') {
+                        let title = want.strip_prefix("group:").unwrap_or(want);
+                        let Some(ix) = ws.tabs.iter().position(|t| t.title().starts_with(title)) else { continue };
+                        if title != want {
+                            ws.close_group(ws.tabs[ix].group.clone(), window, cx);
+                        } else {
+                            ws.close_with_undo(ix, window, cx);
+                        }
+                    }
+                });
+                if v.split(',').any(|p| p == "undo") {
+                    cx.background_executor().timer(Duration::from_millis(1500)).await;
+                    let _ = this.update_in(cx, |ws, window, cx| ws.reopen_closed(window, cx));
+                }
+            })
+            .detach();
+        }
         // T1K_DEBUG_REOPEN=<card id>: reopen that closed tab at launch, as ↵ in ⌘P would.
         if let Ok(id) = std::env::var("T1K_DEBUG_REOPEN") {
             this.reopen_history(&id, window, cx);
@@ -1630,6 +1657,7 @@ impl Workspace {
         // Closing a tab you're not on keeps you where you are.
         let landing = self.land_after_close.take().filter(|(c, _)| *c == self.tabs[ix].id).and_then(|(_, t)| self.tabs.iter().position(|x| x.id == t));
         let next = if ix == self.active { landing.or_else(|| self.after_close_target(ix)) } else { Some(self.active) };
+        self.power_off(ix, window);
         self.remember_session(ix);
         self.archive_tab(ix, cx);
         let id = self.tabs[ix].id.clone();
@@ -3704,6 +3732,7 @@ impl Render for Workspace {
         use crate::rail::Shown;
         let shown = self.sidebar_shown();
         self.selected_row.set(None);
+        self.power.begin_frame();
         let outline = crate::outline::render(self, shown, self.window_inactive, crate::outline::Part::Terminal);
         let sidebar = match shown {
             Shown::Full(_) => Some(crate::sidebar::render(self, cx)),
@@ -3761,8 +3790,14 @@ impl Render for Workspace {
                 div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(div().relative().w(px(400.)).h(px(54.)).child(n))
             }))
         })
+        .when(!matches!(shown, Shown::Full(_)) && !self.peek && self.notice.is_none(), |d| {
+            d.children(crate::close::toast(self, cx).map(|n| {
+                div().absolute().left_0().right_0().bottom(px(16.)).flex().justify_center().child(div().relative().w(px(400.)).h(px(54.)).child(n))
+            }))
+        })
         .children(readout)
         .children(overlay)
+        .child(crate::power::tick(self, cx))
         .child(crate::spin::sync())
     }
 }
