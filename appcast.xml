@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.44</title>
+      <pubDate>Fri, 25 Dec 2026 01:53:11 +0200</pubDate>
+      <sparkle:version>0.1.44</sparkle:version>
+      <sparkle:shortVersionString>0.1.44</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.44</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>Closing a tab now switches it off like an old TV: its row squashes to a bright line, then a dot, and the rows below close up. Undo switches it back on.</li><li>Closing a group plays it down the list, one tab after another.</li><li>The tab still closes at once, so typing and shortcuts never wait. When you close with ×, the next row&#x27;s × comes up under the pointer.</li><li>The &quot;Closed&quot; message rises and slides away instead of blinking. It now also shows when the sidebar is hidden or folded to icons.</li><li>With Reduce Motion on, the row just fades.</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.44/T1K-0.1.44.zip" type="application/octet-stream" sparkle:edSignature="GMiL8D1tCK/iCzOnB5F3kD1REwpOhbmINyTOUnxU/Uj/JuVMwG1xxWiBOJCooPDw3ZZPRV2EsPbqi0+T/jwuDA==" length="14003298" />
+    </item>
+    <item>
       <title>T1K 0.1.43</title>
       <pubDate>Thu, 24 Dec 2026 22:26:31 +0200</pubDate>
       <sparkle:version>0.1.43</sparkle:version>
