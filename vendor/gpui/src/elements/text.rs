@@ -318,6 +318,8 @@ struct TextLayoutInner {
     wrap_width: Option<Pixels>,
     size: Option<Size<Pixels>>,
     bounds: Option<Bounds<Pixels>>,
+    /// T1K patch: the width the text was cut short for, if it was.
+    cut_for: Option<Pixels>,
 }
 
 impl TextLayout {
@@ -334,7 +336,7 @@ impl TextLayout {
             .line_height
             .to_pixels(font_size.into(), window.rem_size());
 
-        let mut runs = if let Some(runs) = runs {
+        let runs = if let Some(runs) = runs {
             runs
         } else {
             vec![text_style.to_run(text.len())]
@@ -376,11 +378,17 @@ impl TextLayout {
                     // T1K patch: measured once at its full width, text to be cut short with an
                     // ellipsis kept that layout and was clipped mid-letter instead.
                     && truncate_width.is_none_or(|w| text_layout.size.unwrap().width <= w + crate::px(1.))
+                    // And cut short for a narrower try than this one, it stayed short.
+                    && text_layout.cut_for.is_none_or(|cut| truncate_width.is_some_and(|w| w <= cut))
                 {
                     return text_layout.size.unwrap();
                 }
 
                 let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+                let whole = text.len();
+                // T1K patch: cutting trims the runs too, so cut a copy; the text was left with
+                // only its first letters styled (and drawn) at every later, wider try.
+                let mut runs = runs.clone();
                 let text = if let Some(truncate_width) = truncate_width {
                     line_wrapper.truncate_line(
                         text.clone(),
@@ -392,6 +400,7 @@ impl TextLayout {
                     text.clone()
                 };
                 let len = text.len();
+                let cut_for = truncate_width.filter(|_| len != whole);
 
                 let Some(lines) = window
                     .text_system()
@@ -411,6 +420,7 @@ impl TextLayout {
                         wrap_width,
                         size: Some(Size::default()),
                         bounds: None,
+                        cut_for: None,
                     });
                     return Size::default();
                 };
@@ -429,6 +439,7 @@ impl TextLayout {
                     wrap_width,
                     size: Some(size),
                     bounds: None,
+                    cut_for,
                 });
 
                 size

@@ -174,6 +174,14 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
         .child(div().flex_1())
         .child(div().text_size(px(11.5 * k)).text_color(ui.text_disabled).child(checked));
 
+    let header = if ui.prism {
+        crate::outputs_panel::title_row(ws)
+            .child(crate::outputs_panel::back_button("prs-back", ui, "Back to outputs  esc").on_click(cx.listener(|this, _, window, cx| this.close_pr_list(window, cx))))
+            .child(div().flex_none().text_size(px(13. * k)).font_weight(FontWeight::BOLD).text_color(ui.text_primary).child("Pull Requests"))
+    } else {
+        header
+    };
+
     let caret = if l.typing { "▏" } else { "" };
     let field = div()
         .mx(px(10.))

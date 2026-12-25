@@ -85,7 +85,7 @@ fn state(ui: UiColors, mark: Mark, text: &'static str) -> impl IntoElement {
     let glyph = match mark {
         Mark::Needs => dot(ui).into_any_element(),
         Mark::Hollow => div().flex_none().size(px(7.)).rounded_full().border_1().border_color(ui.text_tertiary).into_any_element(),
-        Mark::Check => div().text_size(px(12.)).text_color(ui.text_secondary).child("✓").into_any_element(),
+        Mark::Check => crate::icons::mark(ui, "✓", ui.text_secondary, 12.).into_any_element(),
     };
     div().flex_none().flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(ui.text_secondary).child(glyph).child(text)
 }
@@ -398,7 +398,7 @@ fn menu(ws: &Workspace, current: &str, cx: &mut Context<Workspace>) -> impl Into
                     }
                     cx.notify();
                 }))
-                .child(div().w(px(12.)).flex_none().text_size(px(12.)).text_color(ui.accent).child(if on { "✓" } else { "" }))
+                .child(div().w(px(12.)).flex_none().text_size(px(12.)).text_color(ui.accent).children(on.then(|| crate::icons::mark(ui, "✓", ui.accent, 12.))))
                 .child(
                     div()
                         .flex_1()

@@ -704,7 +704,7 @@ impl Workspace {
             panel: crate::outputs_panel::PanelState {
                 open: saved.outputs_open,
                 // T1K_DEBUG_PANEL_WIDTH: as if dragged that wide (screenshots).
-                width: std::env::var("T1K_DEBUG_PANEL_WIDTH").ok().and_then(|w| w.parse().ok()).or(saved.panel_width).unwrap_or(crate::outputs_panel::MIN_W),
+                width: std::env::var("T1K_DEBUG_PANEL_WIDTH").ok().and_then(|w| w.parse().ok()).or(saved.panel_width).unwrap_or(0.),
                 folded: saved.outputs_folded.iter().cloned().collect(),
                 tab: if saved.panel_context { crate::context_ui::PanelTab::Context } else { Default::default() },
                 ..Default::default()
@@ -1637,6 +1637,10 @@ impl Workspace {
                 }
                 self.forward.clear();
             }
+        }
+        // Prism's overview is a page beside the tabs: going to a tab leaves it.
+        if self.overview_page() {
+            self.overlay = Overlay::None;
         }
         self.active = ix;
         self.broadcast_tab_changed(cx);
@@ -3103,7 +3107,7 @@ impl Workspace {
             group_names: self.group_names.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             sidebar_open: Some(self.sidebar_open),
             outputs_open: self.panel.open,
-            panel_width: (self.panel.width > crate::outputs_panel::MIN_W).then_some(self.panel.width),
+            panel_width: (self.panel.width > 0.).then_some(self.panel.width),
             panel_context: self.panel.tab == crate::context_ui::PanelTab::Context,
             outputs_folded: { let mut v: Vec<String> = self.panel.folded.iter().cloned().collect(); v.sort(); v },
             // Tool groups come and go with MCP servers; the ten sections are what's kept.
@@ -3456,7 +3460,8 @@ impl Workspace {
             line_height: t.font.line_height.clamp(0.8, 3.),
             // One number in config; the sides get proportionally more (design: 14 × 20).
             padding: px(t.padding.clamp(0., 64.)),
-            padding_x: px((t.padding.clamp(0., 64.) * 10. / 7.).round()),
+            // Prism's floating sidebar wants a wider margin beside it (14 × 28).
+            padding_x: px((t.padding.clamp(0., 64.) * if self.prism() { 2. } else { 10. / 7. }).round()),
             option_as_meta: t.option_as_meta,
             copy_on_select: t.copy_on_select,
             click_links: self.config.links.click,
@@ -3516,7 +3521,13 @@ impl Workspace {
 
 
     pub fn toggle_outputs(&mut self, cx: &mut Context<Self>) {
-        self.panel.open = !self.panel.open;
+        // Prism's button shows pressed for the file viewer too, so it puts that away.
+        if self.prism() && self.viewer.is_some() {
+            self.close_viewer(cx);
+            self.panel.open = false;
+        } else {
+            self.panel.open = !self.panel.open;
+        }
         self.panel.list = None;
         self.refresh_prs(cx);
         self.save();
@@ -3808,12 +3819,17 @@ impl Render for Workspace {
         });
         let readout = crate::rail::readout(self);
         let overlay = crate::overlay::render(self, window, cx);
+        // Prism's overview takes the terminal's place, under the same toolbar.
+        let active_view = match &self.overlay {
+            Overlay::Overview { selected } if self.overview_page() => Some(crate::overview::page(self, *selected, window, cx)),
+            _ => active_view.map(|v| v.into_any_element()),
+        };
         // The file viewer and the outputs panel share the right side; the viewer wins.
         let panel = match &self.viewer {
+            _ if self.overview_page() => None,
             Some(v) => Some(crate::viewer::render(self, v, cx)),
             None => self.panel.open.then(|| crate::outputs_panel::render(self, cx)),
-        }
-        .map(|p| crate::prism::panel_place(self, p));
+        };
         let root = root
             .on_drag_move::<crate::outputs_panel::PanelEdgeDrag>(cx.listener(|this, ev: &gpui::DragMoveEvent<crate::outputs_panel::PanelEdgeDrag>, window, cx| {
                 this.panel_drag_move(ev.event.position.x, window, cx)
@@ -3831,12 +3847,18 @@ impl Render for Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(self.render_titlebar(cx))
+                .relative()
+                // Prism's toolbar is drawn after the terminal, so its shadows fall on it.
+                .map(|d| if self.prism() { d.child(div().flex_none().h(px(self.bar_h()))) } else { d.child(self.render_titlebar(cx)) })
                 .child(div().flex_1().min_h_0().children(active_view))
                 .children(crate::triggers::ask_bar(self, cx))
-                .children(crate::broadcast::compose_bar(self, cx)),
+                .children(crate::broadcast::compose_bar(self, cx))
+                .when(self.prism(), |d| d.child(div().absolute().top_0().left_0().right_0().child(self.render_titlebar(cx)))),
         )
-        .children(panel)
+        .map(|d| {
+            let over = (self.prism() && panel.is_some()).then(|| crate::prism::over_pane(self, cx));
+            d.children(panel).children(over)
+        })
         .children(floating)
         .children(outline)
         .children(peek)

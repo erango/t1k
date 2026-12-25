@@ -388,45 +388,8 @@ fn lane(id: &'static str, head: Div, items: Vec<AnyElement>, grow: f32) -> AnyEl
         .into_any_element()
 }
 
-pub fn render(ws: &Workspace, selected: usize, cx: &mut Context<Workspace>) -> AnyElement {
+fn others(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
     let ui = ws.ui;
-    let l = lanes(ws);
-    let sel = flat(&l).get(selected).copied();
-    let is = |i: usize| sel == Some(i);
-
-    let needs: Vec<AnyElement> = if l[NEEDS].is_empty() {
-        let longest = l[WORKING].first().map(|&i| {
-            let t = &ws.tabs[i];
-            format!("Longest running: {}, {}.", t.title(), since(t).map(|s| dur(s.elapsed())).unwrap_or_default())
-        });
-        vec![empty(ws, "Nothing needs you", longest.unwrap_or_default())]
-    } else {
-        l[NEEDS].iter().map(|&i| needs_card(ws, i, is(i), cx)).collect()
-    };
-    let review: Vec<AnyElement> = if l[REVIEW].is_empty() {
-        vec![empty(ws, "Nothing new to look at", String::new())]
-    } else {
-        l[REVIEW].iter().map(|&i| review_card(ws, i, is(i), cx)).collect()
-    };
-    let dense = l[WORKING].len() > DENSE_AFTER;
-    let working: Vec<AnyElement> = if l[WORKING].is_empty() {
-        vec![empty(ws, "Nothing running", String::new())]
-    } else {
-        l[WORKING].iter().map(|&i| working_row(ws, i, is(i), dense, cx)).collect()
-    };
-
-    let quiet = div()
-        .flex_none()
-        .pt(px(14.))
-        .border_t_1()
-        .border_color(ui.border)
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(8.))
-        .child(lane_head(ws, "QUIET", l[QUIET].len(), ui.text_tertiary, "").mr(px(6.)))
-        .children(l[QUIET].iter().map(|&i| quiet_chip(ws, i, is(i), cx)));
-
     // Other windows (canvas v3-aq): their tabs as chips under this window's, needs-you first.
     let mut others_el = div().flex().flex_col().gap(px(10.));
     for o in crate::windows::others(ws.hub_id) {
@@ -473,6 +436,352 @@ pub fn render(ws: &Workspace, selected: usize, cx: &mut Context<Workspace>) -> A
         }
         others_el = others_el.child(row);
     }
+    others_el
+}
+
+impl Workspace {
+    /// Prism shows the overview as a page in the terminal's place, not over everything.
+    pub fn overview_page(&self) -> bool {
+        self.prism() && matches!(self.overlay, crate::overlay::Overlay::Overview { .. }) && !self.setup_samples()
+    }
+}
+
+/// "3 need you, 2 to review, 4 working": the page's line under its title.
+pub fn counts(ws: &Workspace) -> String {
+    let l = lanes(ws);
+    let needs = match l[NEEDS].len() {
+        0 => "Nothing needs you".to_string(),
+        1 => "1 needs you".to_string(),
+        n => format!("{n} need you"),
+    };
+    let mut parts = vec![needs];
+    for (lane, word) in [(REVIEW, "to review"), (WORKING, "working"), (QUIET, "quiet")] {
+        if !l[lane].is_empty() {
+            parts.push(format!("{} {word}", l[lane].len()));
+        }
+    }
+    parts.join(", ")
+}
+
+/// Between the page's cards.
+const GAP: f32 = 14.;
+/// From the terminal side's edges to the page's content.
+const SIDE: f32 = 28.;
+
+/// How many of each lane sit beside each other on the page.
+pub fn columns(ws: &Workspace, window: &gpui::Window) -> [usize; LANES] {
+    let w = f32::from(window.viewport_size().width) - ws.content_x() - 2. * SIDE;
+    let cards = ((w + GAP) / (260. + GAP)).floor().clamp(1., 3.) as usize;
+    let rows = if w >= 640. { 2 } else { 1 };
+    [cards, 1, rows, rows]
+}
+
+/// Where ← → ↑ ↓ take the selection on the page: along a row, then row by row down through
+/// the sections, keeping the column where there is one.
+pub fn step_page(l: &[Vec<usize>; LANES], selected: usize, key: &str, cols: [usize; LANES]) -> usize {
+    let total: usize = l.iter().map(Vec::len).sum();
+    let sel = selected.min(total.saturating_sub(1));
+    let Some((lane, pos)) = locate(l, sel) else { return 0 };
+    let (c, n) = (cols[lane].max(1), l[lane].len());
+    let col = pos % c;
+    match key {
+        "right" if col + 1 < c && pos + 1 < n => sel + 1,
+        "left" if col > 0 => sel - 1,
+        "down" if pos / c < (n - 1) / c => sel - pos + (pos + c).min(n - 1),
+        "down" => (lane + 1..LANES).find(|&k| !l[k].is_empty()).map(|k| start_of(l, k) + col.min(cols[k].max(1) - 1).min(l[k].len() - 1)).unwrap_or(sel),
+        "up" if pos >= c => sel - c,
+        "up" => (0..lane)
+            .rev()
+            .find(|&k| !l[k].is_empty())
+            .map(|k| {
+                let (ck, nk) = (cols[k].max(1), l[k].len());
+                start_of(l, k) + ((nk - 1) / ck * ck + col.min(ck - 1)).min(nk - 1)
+            })
+            .unwrap_or(sel),
+        _ => sel,
+    }
+}
+
+/// "5 min", "2 hr", "3 days".
+fn words(d: Duration) -> String {
+    let m = d.as_secs() / 60;
+    match m {
+        0 => "under a min".into(),
+        1..=59 => format!("{m} min"),
+        60..=1439 => format!("{} hr", m / 60),
+        1440..=2879 => "1 day".into(),
+        _ => format!("{} days", m / 1440),
+    }
+}
+
+/// What the page says of a finished tab's newest PR, in its color: what stands in the way.
+fn pr_word(ws: &Workspace, t: &Tab) -> Option<(String, Hsla)> {
+    use crate::outputs_panel::{Checks, Review};
+    let ui = ws.ui;
+    let prs = t.agent.as_ref()?.own_prs();
+    let (n, url) = prs.last()?;
+    let Some(p) = ws.panel.prs.get(url).cloned().flatten() else { return Some((format!("#{n}"), ui.text_secondary)) };
+    let (word, color) = match (p.finished(), p.ci(), p.review()) {
+        (true, ..) => (p.state.to_lowercase(), ui.text_secondary),
+        (_, Checks::Failing(k), _) => (format!("{k} check{} failed", if k == 1 { "" } else { "s" }), ui.status_error),
+        (_, _, Review::Changes(_)) => ("Changes requested".into(), ui.status_needs),
+        (_, Checks::Running, _) => ("Checks running".into(), ui.text_secondary),
+        (_, _, Review::Approved(_)) => ("Approved".into(), ui.status_done),
+        (_, Checks::Passing(_), _) => ("Checks passed".into(), ui.status_done),
+        _ => ("Open".into(), ui.text_secondary),
+    };
+    Some((format!("#{n}: {word}"), color))
+}
+
+/// ⌘O in Prism (canvas board 4): a page of its own, most urgent first. Same tabs, order and
+/// keys as Phosphor's lanes.
+pub fn page(ws: &Workspace, selected: usize, window: &gpui::Window, cx: &mut Context<Workspace>) -> AnyElement {
+    let ui = ws.ui;
+    let l = lanes(ws);
+    let sel = flat(&l).get(selected).copied();
+    let cols = columns(ws, window);
+    let card = ui.text_primary.opacity(if ws.theme.is_dark() { 0.065 } else { 0.05 });
+    let heading = |t: &'static str| div().h(px(27.)).flex_none().flex().items_center().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(ui.text_primary).child(t);
+    let me = cx.entity();
+    let open = |i: usize| {
+        let me = me.clone();
+        move |_: &gpui::ClickEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
+            me.update(cx, |this, cx| {
+                this.close_overlay(window, cx);
+                this.activate(i, window, cx);
+            })
+        }
+    };
+    // The selected one's ring, over its edge so nothing moves.
+    let ring = |on: bool, r: f32| on.then(|| div().absolute().inset_0().rounded(px(r)).border_2().border_color(ui.accent));
+    // Moved here since the overview was last open.
+    let news = |t: &Tab| changed(ws, t).then(|| div().id("ov-new").flex_none().size(px(6.)).rounded_full().bg(ui.accent).tooltip(crate::tooltip::text(ui, "New here since you last looked")));
+    let section = |t: &'static str, body: AnyElement| div().flex_none().flex().flex_col().gap(px(8.)).child(heading(t)).child(body);
+
+    let mut list = div().id("overview-page").size_full().overflow_y_scroll().px(px(SIDE)).pt(px(14.)).pb(px(SIDE)).flex().flex_col().gap(px(24.));
+
+    if l[NEEDS].is_empty() && l[REVIEW].is_empty() {
+        list = list.child(section("Nothing Needs You", div().text_size(px(13.)).text_color(ui.text_secondary).child("Tabs that ask for you or finish show up here.").into_any_element()));
+    }
+    if !l[NEEDS].is_empty() {
+        let mut grid = div().flex().flex_col().gap(px(GAP));
+        for row in l[NEEDS].chunks(cols[NEEDS]) {
+            let mut line = div().flex().gap(px(GAP));
+            for &i in row {
+                let t = &ws.tabs[i];
+                let error = matches!(t.status(), Some(Status::Error { .. }));
+                let asks = t.status().is_some_and(Status::needs_you);
+                let waited = since(t).map(|s| words(s.elapsed()));
+                let (when, tone) = match (error, waited) {
+                    (true, Some(w)) => (format!("Stopped {w} ago"), ui.status_error),
+                    (false, Some(w)) if asks => (format!("Waiting {w}"), ui.status_needs),
+                    _ => ("Reminder".to_string(), ui.status_needs),
+                };
+                let ask = if asks || error { crate::sidebar::plain(ui, t.subtitle()) } else { "Your reminder went off".to_string() };
+                let tail = t.view.read(cx).terminal.last_output_lines(4);
+                line = line.child(
+                    div()
+                        .id(SharedString::from(format!("ov-{}", t.id)))
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h(px(187.))
+                        .p(px(16.))
+                        .rounded(px(16.))
+                        .bg(card)
+                        .hover(move |d| d.bg(ui.text_primary.opacity(0.1)))
+                        .on_click(open(i))
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .child(div().flex_1().min_w_0().truncate().text_color(ui.text_secondary).child(ws.group_label(&t.group)))
+                                .children(news(t))
+                                .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(tone).child(when)),
+                        )
+                        .child(div().mt(px(9.)).truncate().text_size(px(15.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(ask))
+                        .child(div().mt(px(2.)).truncate().text_size(px(13.)).line_height(px(18.)).text_color(ui.text_secondary).child(t.title()))
+                        .when(!tail.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .mt(px(9.))
+                                    .pt(px(10.))
+                                    .border_t_1()
+                                    .border_color(ui.text_primary.opacity(0.12))
+                                    .flex()
+                                    .flex_col()
+                                    .font_family("JetBrains Mono")
+                                    .text_size(px(11.))
+                                    .text_color(ui.text_secondary)
+                                    .children(tail.into_iter().map(|s| div().h(px(18.)).line_height(px(18.)).truncate().child(s))),
+                            )
+                        })
+                        .children(ring(sel == Some(i), 16.)),
+                );
+            }
+            // A short row's cards stay as wide as the others.
+            for _ in row.len()..cols[NEEDS] {
+                line = line.child(div().flex_1());
+            }
+            grid = grid.child(line);
+        }
+        list = list.child(section("Needs You", grid.into_any_element()));
+    }
+    if !l[REVIEW].is_empty() {
+        let mut group = div().rounded(px(16.)).bg(card).flex().flex_col();
+        for (n, &i) in l[REVIEW].iter().enumerate() {
+            let t = &ws.tabs[i];
+            let recap = t.agent.as_ref().and_then(|a| a.recap.clone()).unwrap_or_else(|| crate::sidebar::plain(ui, t.subtitle()));
+            let done = since(t).map(|s| format!("{} ago", words(s.elapsed()))).unwrap_or_default();
+            group = group.child(
+                div()
+                    .id(SharedString::from(format!("ov-{}", t.id)))
+                    .relative()
+                    .h(px(56.))
+                    .px(px(16.))
+                    .rounded(px(16.))
+                    .hover(move |d| d.bg(ui.text_primary.opacity(0.05)))
+                    .on_click(open(i))
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .when(n > 0, |d| d.child(div().absolute().top_0().left(px(16.)).right(px(16.)).h(px(1.)).bg(ui.text_primary.opacity(0.12))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .line_height(gpui::relative(1.35))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(div().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(t.title()))
+                                    .children(news(t)),
+                            )
+                            .child(div().truncate().text_size(px(12.)).text_color(ui.text_secondary).child(recap)),
+                    )
+                    .children(pr_word(ws, t).map(|(w, c)| div().flex_none().text_size(px(12.)).text_color(c).child(w)))
+                    .child(div().min_w(px(92.)).flex_none().flex().justify_end().text_size(px(12.)).text_color(ui.text_secondary).child(done))
+                    .children(ring(sel == Some(i), 16.)),
+            );
+        }
+        list = list.child(section("Ready to Review", group.into_any_element()));
+    }
+    for (lane, name) in [(WORKING, "Working"), (QUIET, "Quiet")] {
+        if l[lane].is_empty() {
+            continue;
+        }
+        let mut grid = div().flex().flex_col();
+        for row in l[lane].chunks(cols[lane]) {
+            let mut line = div().flex().gap(px(0.));
+            for &i in row {
+                let t = &ws.tabs[i];
+                let mark = if lane == WORKING {
+                    crate::sidebar::glyph(t, ui, ws.started, t.program.is_some(), 1.)
+                } else {
+                    div().size(px(16.)).flex_none().child(crate::app_icon::badge(t, ui, 16.).opacity(0.6))
+                };
+                let now = if lane == WORKING { crate::sidebar::plain(ui, t.subtitle()) } else { ws.group_label(&t.group) };
+                let time = if lane == WORKING { since(t).map(|s| dur(s.elapsed())).unwrap_or_default() } else { String::new() };
+                line = line.child(
+                    div()
+                        .id(SharedString::from(format!("ov-{}", t.id)))
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(44.))
+                        .px(px(16.))
+                        .rounded(px(12.))
+                        .hover(move |d| d.bg(ui.text_primary.opacity(0.05)))
+                        .on_click(open(i))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(div().absolute().bottom_0().left(px(16.)).right(px(16.)).h(px(1.)).bg(ui.text_primary.opacity(0.1)))
+                        .child(mark)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(13.))
+                                .child(div().flex_shrink().min_w(px(60.)).truncate().text_color(if lane == WORKING { ui.text_primary } else { ui.text_secondary }).child(t.title()))
+                                .child(div().flex_1().min_w_0().truncate().text_color(ui.text_secondary).child(now)),
+                        )
+                        .children(news(t))
+                        .child(div().flex_none().text_size(px(12.)).text_color(ui.text_secondary).child(time))
+                        .children(ring(sel == Some(i), 12.)),
+                );
+            }
+            for _ in row.len()..cols[lane] {
+                line = line.child(div().flex_1().min_w_0().px(px(16.)));
+            }
+            grid = grid.child(line);
+        }
+        list = list.child(section(name, grid.into_any_element()));
+    }
+    list = list.child(others(ws, cx));
+
+    div()
+        .id("overlay")
+        .size_full()
+        .bg(ws.term_bg())
+        .track_focus(&ws.overlay_focus)
+        .on_key_down(cx.listener(Workspace::overlay_key))
+        .child(list)
+        .into_any_element()
+}
+
+pub fn render(ws: &Workspace, selected: usize, cx: &mut Context<Workspace>) -> AnyElement {
+    let ui = ws.ui;
+    let l = lanes(ws);
+    let sel = flat(&l).get(selected).copied();
+    let is = |i: usize| sel == Some(i);
+
+    let needs: Vec<AnyElement> = if l[NEEDS].is_empty() {
+        let longest = l[WORKING].first().map(|&i| {
+            let t = &ws.tabs[i];
+            format!("Longest running: {}, {}.", t.title(), since(t).map(|s| dur(s.elapsed())).unwrap_or_default())
+        });
+        vec![empty(ws, "Nothing needs you", longest.unwrap_or_default())]
+    } else {
+        l[NEEDS].iter().map(|&i| needs_card(ws, i, is(i), cx)).collect()
+    };
+    let review: Vec<AnyElement> = if l[REVIEW].is_empty() {
+        vec![empty(ws, "Nothing new to look at", String::new())]
+    } else {
+        l[REVIEW].iter().map(|&i| review_card(ws, i, is(i), cx)).collect()
+    };
+    let dense = l[WORKING].len() > DENSE_AFTER;
+    let working: Vec<AnyElement> = if l[WORKING].is_empty() {
+        vec![empty(ws, "Nothing running", String::new())]
+    } else {
+        l[WORKING].iter().map(|&i| working_row(ws, i, is(i), dense, cx)).collect()
+    };
+
+    let quiet = div()
+        .flex_none()
+        .pt(px(14.))
+        .border_t_1()
+        .border_color(ui.border)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.))
+        .child(lane_head(ws, "QUIET", l[QUIET].len(), ui.text_tertiary, "").mr(px(6.)))
+        .children(l[QUIET].iter().map(|&i| quiet_chip(ws, i, is(i), cx)));
+
+    let others_el = others(ws, cx);
 
     let new = ws.tabs.iter().filter(|t| changed(ws, t)).count();
     let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
@@ -532,6 +841,26 @@ pub fn render(ws: &Workspace, selected: usize, cx: &mut Context<Workspace>) -> A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_walk_the_page() {
+        // needs: 4 in rows of 3 · review: 2 rows · working: 3 in two columns · quiet: 1
+        let l: [Vec<usize>; LANES] = [vec![1, 2, 3, 4], vec![5, 6], vec![7, 8, 9], vec![10]];
+        let c = [3, 1, 2, 2];
+        let go = |from, key| step_page(&l, from, key, c);
+        assert_eq!(go(0, "right"), 1);
+        assert_eq!(go(2, "right"), 2, "the row ends there");
+        assert_eq!(go(0, "down"), 3);
+        assert_eq!(go(1, "down"), 3, "a short last row still catches it");
+        assert_eq!(go(3, "down"), 4, "on to the next section");
+        assert_eq!(go(5, "down"), 6);
+        assert_eq!(go(6, "right"), 7);
+        assert_eq!(go(7, "up"), 5);
+        assert_eq!(go(8, "down"), 9);
+        assert_eq!(go(9, "down"), 9);
+        assert_eq!(go(4, "up"), 3);
+        assert_eq!(go(0, "up"), 0);
+    }
 
     #[test]
     fn keys_walk_lanes() {

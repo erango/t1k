@@ -117,6 +117,11 @@ fn bar(ui: UiColors, w: f32, h: f32, used: f32) -> Div {
         .child(div().h_full().w(px((w * used / 100.).clamp(0., w))).rounded(px(h / 2.)).bg(level(ui, used)))
 }
 
+/// Whether some limit is close enough to show without being asked.
+pub fn high(ws: &Workspace) -> bool {
+    reported(ws).iter().filter_map(|(_, u)| u.highest()).any(|w| w.used >= 80.)
+}
+
 /// The meter button. None while no agent has reported limits (nothing is drawn, nothing moves).
 pub fn meter(ws: &Workspace, id: &'static str, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let ui = ws.ui;
@@ -157,7 +162,7 @@ pub fn meter(ws: &Workspace, id: &'static str, cx: &mut Context<Workspace>) -> O
             .hover(move |d| d.bg(ui.sidebar_hover))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(bars.when(stale, |d| d.opacity(0.45)))
-            .when(stale, |d| d.child(div().text_size(px(12.)).text_color(ui.text_tertiary).child("◷")))
+            .when(stale, |d| d.child(crate::icons::mark(ui, "◷", ui.text_tertiary, 12.)))
             .when_some(label, |d, l| d.child(div().min_w_0().truncate().font_family(MONO).text_size(px(11.)).text_color(level(ui, hw.used)).child(l)))
             .tooltip(move |_, cx| cx.new(|_| Tip { ui, data: snapshot.clone() }).into())
             .on_click(cx.listener(|this, ev: &gpui::ClickEvent, window, cx| {

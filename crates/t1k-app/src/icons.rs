@@ -36,7 +36,10 @@ fn stroke(window: &mut Window, color: Hsla, build: impl FnOnce(&mut PathBuilder)
 
 
 /// Magnifier (find).
-pub fn search(color: Hsla) -> impl IntoElement {
+pub fn search(color: Hsla) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("search", color, 14.);
+    }
     icon(move |b, window| {
         let o = b.origin;
         stroke(window, color, |p| {
@@ -50,10 +53,14 @@ pub fn search(color: Hsla) -> impl IntoElement {
             p.line_to(point(o.x + px(12.5), o.y + px(12.5)));
         })
     })
+    .into_any_element()
 }
 
 /// Sliders (view options: how the list shows).
-pub fn sliders_at(color: Hsla, size: f32) -> impl IntoElement {
+pub fn sliders_at(color: Hsla, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("sliders", color, size);
+    }
     // Three tracks, each broken by a hollow knob: "adjust how this looks", not "filter".
     icon_at(size, |pt, p| {
         for (y, x) in [(3.5f32, 9.0f32), (7., 5.), (10.5, 8.)] {
@@ -70,10 +77,14 @@ pub fn sliders_at(color: Hsla, size: f32) -> impl IntoElement {
             }
         }
     }, color)
+    .into_any_element()
 }
 
 /// Active only (canvas v3-bh): three rows, the middle one faded out. "Fewer rows".
-pub fn fewer_rows_at(color: Hsla, size: f32) -> impl IntoElement {
+pub fn fewer_rows_at(color: Hsla, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("fewer", color, size);
+    }
     div()
         .relative()
         .size(px(size))
@@ -88,10 +99,14 @@ pub fn fewer_rows_at(color: Hsla, size: f32) -> impl IntoElement {
             p.move_to(pt(2., 7.));
             p.line_to(pt(12., 7.));
         }, color.opacity(0.35))))
+    .into_any_element()
 }
 
 /// A small filled caret: pointing down (open) or right (folded), like a disclosure triangle.
-pub fn caret(color: Hsla, open: bool) -> impl IntoElement {
+pub fn caret(color: Hsla, open: bool) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw(if open { "open" } else { "folded" }, color, 9.);
+    }
     canvas(|_, _, _| {}, move |b, _, window, _| {
         let o = b.origin;
         let pt = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
@@ -112,6 +127,7 @@ pub fn caret(color: Hsla, open: bool) -> impl IntoElement {
     })
     .size(px(8.))
     .flex_none()
+    .into_any_element()
 }
 
 /// A window with its left panel marked: show the sidebar.
@@ -141,41 +157,48 @@ pub fn window_split(color: Hsla, x: f32) -> impl IntoElement {
         .child(div().absolute().left(px(x - 1.4)).top_0().bottom_0().w(px(1.4)).bg(color))
 }
 
+/// A small mark that Phosphor writes as text: drawn in Prism, at the size its text would be.
+pub fn mark(ui: t1k_themes::UiColors, glyph: &'static str, color: Hsla, size: f32) -> gpui::Div {
+    let name = match glyph {
+        "✓" => "check",
+        "×" | "✕" | "✗" => "close",
+        "◷" => "clock",
+        "›" | "▸" => "folded",
+        "⌄" | "▾" => "open",
+        "↻" => "refresh",
+        "↺" => "reopen",
+        _ => "",
+    };
+    let d = div().flex_none();
+    if ui.prism && !name.is_empty() {
+        d.child(crate::round_icons::draw(name, color, if matches!(name, "open" | "folded") { 9. } else { size }))
+    } else {
+        d.text_size(px(size)).text_color(color).child(glyph)
+    }
+}
+
 /// Four tiles: the overview.
 pub fn tiles(color: Hsla) -> impl IntoElement {
-    let pair = move || div().flex().justify_between().children([0, 1].map(|_| div().size(px(6.5)).rounded(px(2.)).border(px(1.4)).border_color(color)));
-    div().flex_none().size(px(15.)).flex().flex_col().justify_between().child(pair()).child(pair())
+    crate::round_icons::draw("tiles", color, 16.)
 }
 
 /// Needs you, in Prism: a filled disc (a triangle for an error) with a cut-out "!".
 pub fn alert(color: Hsla, on: Hsla, error: bool) -> impl IntoElement {
-    canvas(|_, _, _| {}, move |b, _, window, _| {
-        let at = |x: f32, y: f32| b.origin + point(px(x), px(y));
-        if error {
-            let mut p = PathBuilder::fill();
-            p.move_to(at(8., 0.9));
-            p.line_to(at(15.6, 14.6));
-            p.line_to(at(0.4, 14.6));
-            p.close();
-            if let Ok(path) = p.build() {
-                window.paint_path(path, color);
-            }
-        } else {
-            window.paint_quad(gpui::fill(gpui::Bounds::new(at(0.8, 0.8), gpui::size(px(14.4), px(14.4))), color).corner_radii(px(7.2)));
-        }
-        let y = if error { 1.4 } else { 0. };
-        let mut mark = |top: f32, h: f32| {
-            window.paint_quad(gpui::fill(gpui::Bounds::new(at(7.2, top + y), gpui::size(px(1.6), px(h))), on).corner_radii(px(0.8)));
-        };
-        mark(4.2, 4.8);
-        mark(10.3, 1.6);
-    })
-    .size(px(16.))
-    .flex_none()
+    let bar = move |top: f32, h: f32| div().absolute().left(px(7.2)).top(px(top + if error { 1.2 } else { 0. })).w(px(1.6)).h(px(h)).rounded(px(0.8)).bg(on);
+    div()
+        .relative()
+        .flex_none()
+        .size(px(16.))
+        .child(crate::round_icons::draw(if error { "alert-stop" } else { "alert-disc" }, color, 16.))
+        .child(bar(4.2, 4.8))
+        .child(bar(10.3, 1.7))
 }
 
 /// Two right chevrons: fold a right-hand panel away.
-pub fn collapse_right(color: Hsla) -> impl IntoElement {
+pub fn collapse_right(color: Hsla) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("collapse-right", color, 16.);
+    }
     // Title-bar icons draw at 16 px (14 read too small there).
     icon_at(16., |pt, p| {
             p.move_to(pt(3.5, 3.5));
@@ -185,10 +208,14 @@ pub fn collapse_right(color: Hsla) -> impl IntoElement {
             p.line_to(pt(11., 7.));
             p.line_to(pt(7.5, 10.5));
         }, color)
+    .into_any_element()
 }
 
 /// A tray (outputs).
-pub fn tray(color: Hsla) -> impl IntoElement {
+pub fn tray(color: Hsla) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("tray", color, 17.);
+    }
     // Title-bar icons draw at 16 px (14 read too small there).
     icon_at(16., |pt, p| {
             p.move_to(pt(3.5, 3.));
@@ -205,10 +232,14 @@ pub fn tray(color: Hsla) -> impl IntoElement {
             p.line_to(pt(9.2, 8.));
             p.line_to(pt(12.2, 8.));
         }, color)
+    .into_any_element()
 }
 
 /// An ×, for closing a dialog.
-pub fn close(color: Hsla) -> impl IntoElement {
+pub fn close(color: Hsla) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("close", color, 14.);
+    }
     icon(move |b, window| {
         let o = b.origin;
         let pt = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
@@ -219,10 +250,14 @@ pub fn close(color: Hsla) -> impl IntoElement {
             p.line_to(pt(3.5, 10.5));
         })
     })
+    .into_any_element()
 }
 
 /// A counter-clockwise arrow, "bring back": closed tabs in ⌘P (canvas v3-bi).
-pub fn reopen(color: Hsla, size: f32) -> impl IntoElement {
+pub fn reopen(color: Hsla, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("reopen", color, size);
+    }
     icon_at(
         size,
         |pt, p| {
@@ -247,10 +282,14 @@ pub fn reopen(color: Hsla, size: f32) -> impl IntoElement {
         },
         color,
     )
+    .into_any_element()
 }
 
 /// A left chevron, for going back.
-pub fn back(color: Hsla) -> impl IntoElement {
+pub fn back(color: Hsla) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("left", color, 14.);
+    }
     icon(move |b, window| {
         let o = b.origin;
         let pt = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
@@ -260,20 +299,28 @@ pub fn back(color: Hsla) -> impl IntoElement {
             p.line_to(pt(8.5, 11.));
         })
     })
+    .into_any_element()
 }
 
 /// A small chevron, centered in the 14 px box (history back / forward).
-pub fn chevron_at(color: Hsla, left: bool, size: f32) -> impl IntoElement {
+pub fn chevron_at(color: Hsla, left: bool, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw(if left { "left" } else { "right" }, color, size);
+    }
     let x = move |v: f32| if left { v } else { 14. - v };
     icon_at(size, move |pt, p| {
         p.move_to(pt(x(8.5), 3.5));
         p.line_to(pt(x(5.), 7.));
         p.line_to(pt(x(8.5), 10.5));
     }, color)
+    .into_any_element()
 }
 
 /// A padlock (Secure Keyboard Entry, canvas v3-an).
-pub fn lock(color: Hsla, size: f32) -> impl IntoElement {
+pub fn lock(color: Hsla, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("lock", color, size);
+    }
     icon_at(size, |pt, p| {
         // Body: 3.25,6.25 7.5 × 5.5 (square corners read the same at this size).
         p.move_to(pt(3.25, 6.25));
@@ -290,10 +337,14 @@ pub fn lock(color: Hsla, size: f32) -> impl IntoElement {
         }
         p.line_to(pt(9., 6.25));
     }, color)
+    .into_any_element()
 }
 
 /// A push pin, point down (pinned tabs, canvas v3-bk).
-pub fn pin(color: Hsla, size: f32) -> impl IntoElement {
+pub fn pin(color: Hsla, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("pin", color, size);
+    }
     icon_at(size, |pt, p| {
         // Head and body: a short bar on top, the sides flaring out to a flat base.
         p.move_to(pt(4.75, 2.));
@@ -308,6 +359,7 @@ pub fn pin(color: Hsla, size: f32) -> impl IntoElement {
         p.move_to(pt(7., 8.25));
         p.line_to(pt(7., 12.25));
     }, color)
+    .into_any_element()
 }
 
 /// A plus (new tab).
@@ -315,17 +367,24 @@ pub fn plus(color: Hsla) -> impl IntoElement {
     plus_at(color, 14.)
 }
 
-pub fn plus_at(color: Hsla, size: f32) -> impl IntoElement {
+pub fn plus_at(color: Hsla, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw("plus", color, size);
+    }
     icon_at(size, |pt, p| {
         p.move_to(pt(7., 2.5));
         p.line_to(pt(7., 11.5));
         p.move_to(pt(2.5, 7.));
         p.line_to(pt(11.5, 7.));
     }, color)
+    .into_any_element()
 }
 
 /// Artifact type icons (canvas v3-ae), on the 14-unit grid like the rest, drawn at 16 px.
-pub fn artifact(kind: &str, color: Hsla, size: f32) -> impl IntoElement {
+pub fn artifact(kind: &str, color: Hsla, size: f32) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw(kind, color, size);
+    }
     let kind = kind.to_string();
     icon_at(size, move |pt, p| {
         let rect = |p: &mut PathBuilder, x0: f32, y0: f32, x1: f32, y1: f32| {
@@ -801,6 +860,7 @@ pub fn artifact(kind: &str, color: Hsla, size: f32) -> impl IntoElement {
             _ => page(p),
         }
     }, color)
+    .into_any_element()
 }
 
 /// The mark of an agent CLI that has no Mac app icon to borrow (Codex, Gemini, Antigravity,
@@ -875,7 +935,10 @@ pub fn agent_mark(program: &str, size: f32) -> Option<gpui::AnyElement> {
 }
 
 /// A speaker, with sound waves, or struck through (silent).
-pub fn speaker_at(color: Hsla, size: f32, silent: bool) -> impl IntoElement {
+pub fn speaker_at(color: Hsla, size: f32, silent: bool) -> gpui::AnyElement {
+    if crate::round_icons::on() {
+        return crate::round_icons::draw(if silent { "speaker-off" } else { "speaker" }, color, size);
+    }
     icon_at(size, move |pt, p| {
         p.move_to(pt(1.5, 5.));
         p.line_to(pt(4., 5.));
@@ -904,4 +967,5 @@ pub fn speaker_at(color: Hsla, size: f32, silent: bool) -> impl IntoElement {
             }
         }
     }, color)
+    .into_any_element()
 }

@@ -120,7 +120,7 @@ fn card(ui: UiColors, label: &str, rows: Vec<AnyElement>) -> impl IntoElement {
                 div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_tertiary).child(label.to_uppercase())
             })
         })
-        .child(div().rounded(ui.r(9.)).bg(ui.bg_card).border_1().border_color(ui.border).overflow_hidden().flex().flex_col().children({
+        .child(div().rounded(ui.r(9.)).bg(ui.bg_card).when(!ui.prism, |d| d.border_1().border_color(ui.border)).overflow_hidden().flex().flex_col().children({
             // The hover fill follows the card's rounded corners on its first and last rows:
             // clipping is square, so a square fill would poke out at the corners.
             let n = rows.len();
@@ -130,6 +130,8 @@ fn card(ui: UiColors, label: &str, rows: Vec<AnyElement>) -> impl IntoElement {
                     .id(SharedString::from(format!("card-{key}-{i}")))
                     .when(i == 0, |d| d.rounded_t(ui.r(8.)))
                     .when(i + 1 == n, |d| d.rounded_b(ui.r(8.)))
+                    // The card's own edge ends the last row: cover its hairline.
+                    .when(ui.prism && i + 1 == n, |d| d.mb(px(-1.)))
                     .hover(move |d| d.bg(ui.bg_hover))
                     .child(r)
             })
@@ -160,15 +162,14 @@ pub(crate) fn switch(ui: UiColors, id: impl Into<gpui::ElementId>, on: bool) -> 
     div()
         .id(id)
         .flex_none()
-        .w(px(36.))
-        .h(px(20.))
+        .map(|d| if ui.prism { d.w(px(38.)).h(px(22.)) } else { d.w(px(36.)).h(px(20.)) })
         .rounded_full()
         .p(px(2.))
         .flex()
         .cursor_pointer()
         .when(on, |d| d.justify_end())
         .bg(if on { ui.accent } else { ui.bg_control })
-        .child(div().size(px(16.)).rounded_full().bg(gpui::white()))
+        .child(div().size(px(if ui.prism { 18. } else { 16. })).rounded_full().bg(gpui::white()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -298,10 +299,10 @@ fn theme_tiles(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             .flex()
                             .flex_col()
                             .gap(px(1.))
-                            .child(div().text_size(px(11.)).text_color(ui.text_tertiary).child(if now { format!("{slot} · now") } else { slot.to_string() }))
+                            .child(div().text_size(px(11.)).text_color(ui.text_tertiary).child(if now { if ui.prism { format!("{slot}, now") } else { format!("{slot} · now") } } else { slot.to_string() }))
                             .child(div().truncate().text_size(px(12.5)).text_color(ui.text_primary).child(t.name.to_string())),
                     )
-                    .child(div().text_size(px(14.)).text_color(ui.text_tertiary).group_hover(gid, move |s| s.text_color(ui.text_primary)).child("›")),
+                    .child(if ui.prism { crate::icons::mark(ui, "›", ui.text_tertiary, 14.) } else { div().text_size(px(14.)).text_color(ui.text_tertiary).group_hover(gid, move |s| s.text_color(ui.text_primary)).child("›") }),
             )
     };
     div().flex().gap(px(8.)).children(slots.into_iter().map(tile)).into_any_element()
@@ -1015,9 +1016,9 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
     } else {
         Vec::new()
     };
-    let mut nav = div().w(px(220.)).flex_none().px(px(10.)).py(px(12.)).flex().flex_col().gap(px(2.)).bg(ui.bg_sidebar).map(|d| {
+    let mut nav = div().w(px(220.)).flex_none().px(px(10.)).py(px(if ui.prism { 10. } else { 12. })).flex().flex_col().gap(px(2.)).bg(ui.bg_sidebar).map(|d| {
         if ui.prism {
-            d.my(px(8.)).ml(px(8.)).rounded(ui.r(18.)).border_1().border_color(ui.sidebar_edge).shadow_md()
+            crate::prism::lit(d.relative().my(px(8.)).ml(px(8.)), ws, crate::prism::RADIUS)
         } else {
             d.rounded_l(ui.r(11.)).border_r_1().border_color(ui.border)
         }
@@ -1033,9 +1034,7 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
             .mb(px(10.))
             .px(px(10.))
             .rounded(ui.cap(7., 30.))
-            .bg(ui.bg_raised)
-            .border_1()
-            .border_color(if focused { ui.accent } else { ui.border })
+            .map(|d| if ui.prism { d.bg(ui.sidebar_hover) } else { d.bg(ui.bg_raised).border_1().border_color(if focused { ui.accent } else { ui.border }) })
             .cursor_text()
             .flex()
             .items_center()
@@ -1067,15 +1066,15 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
         nav = nav.child(
             div()
                 .id(SharedString::from(format!("sec-{}", s.label())))
-                .h(px(30.))
-                .px(px(10.))
-                .rounded(ui.r(6.))
+                .h(px(if ui.prism { 34. } else { 30. }))
+                .px(px(if ui.prism { 12. } else { 10. }))
+                .rounded(ui.r(if ui.prism { 7. } else { 6. }))
                 .flex()
                 .items_center()
                 .text_size(px(13.))
-                .text_color(if on && ui.prism { ui.accent } else if on { ui.text_primary } else if dim { ui.text_disabled } else { ui.text_secondary })
-                .when(on, |d| d.bg(if ui.prism { ui.sidebar_selected } else { ui.bg_selected }).font_weight(FontWeight::MEDIUM))
-                .hover(move |d| d.bg(ui.bg_hover))
+                .text_color(if on && ui.prism { ui.accent } else if on { ui.text_primary } else if dim { ui.text_disabled } else if ui.prism { ui.text_primary } else { ui.text_secondary })
+                .when(on, |d| d.bg(if ui.prism { ui.sidebar_selected } else { ui.bg_selected }).font_weight(if ui.prism { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }))
+                .hover(move |d| d.bg(if !ui.prism { ui.bg_hover } else if on { ui.sidebar_selected } else { ui.sidebar_hover }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings_query.clear();
                     this.fonts.close();
@@ -1100,7 +1099,8 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
         .w(px(w))
         .h(px(h))
         .mt(px(48.))
-        .rounded(ui.r(12.))
+        // Prism: the glass's corners, plus its inset.
+        .rounded(if ui.prism { px(crate::prism::RADIUS + 8.) } else { ui.r(12.) })
         .overflow_hidden()
         .bg(if ui.prism { ui.bg_panel } else { ui.bg_raised })
         .border_1()
@@ -1116,7 +1116,7 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().id("settings-body").flex_1().min_h_0().overflow_y_scroll().px(px(28.)).py(px(22.)).child(body))
+                .child(div().id("settings-body").flex_1().min_h_0().overflow_y_scroll().map(|d| if ui.prism { d.px(px(34.)) } else { d.px(px(28.)) }).py(px(22.)).child(body))
                 // Sticky footer: the settings scroll under it; its shadow shows they do.
                 .when(section == Section::Terminal && !searching, |d| {
                     d.child(
@@ -1143,10 +1143,7 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
             div()
                 .id("settings-close")
                 .absolute()
-                .top(px(14.))
-                .right(px(14.))
-                .size(px(26.))
-                .rounded(ui.r(6.))
+                .map(|d| if ui.prism { d.top(px(20.)).right(px(26.)).size(px(28.)).rounded_full().bg(ui.text_primary.opacity(0.09)) } else { d.top(px(14.)).right(px(14.)).size(px(26.)).rounded(ui.r(6.)) })
                 .flex()
                 .items_center()
                 .justify_center()

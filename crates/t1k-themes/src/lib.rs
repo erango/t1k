@@ -276,7 +276,8 @@ impl Theme {
         let base = self.ui();
         let (bg, fg, dark, hc) = (self.bg, self.fg, self.is_dark(), self.is_high_contrast());
         let end = if dark { 0xffffff } else { 0x000000 };
-        let glass = if hc { bg } else { mix(bg, fg, if dark { 0.13 } else { 0.035 }) };
+        // The canvas's glass, as it looks over the terminal's color (it is 78% opaque there).
+        let glass = if hc { bg } else { mix(bg, fg, if dark { 0.1 } else { 0.027 }) };
         let selected = mix(glass, fg, if hc { 0.2 } else if dark { 0.13 } else { 0.1 });
         // The hardest surface text sits on: a selected row.
         let lift = |c: u32, min: f32| {
@@ -291,13 +292,13 @@ impl Theme {
             bg_sidebar: hsla(glass, 1.),
             sidebar_hover: hsla(mix(glass, fg, if hc { 0.12 } else { 0.06 }), 1.),
             sidebar_selected: hsla(selected, 1.),
-            sidebar_edge: if hc { hsla(fg, 0.7) } else if dark { hsla(0xffffff, 0.14) } else { hsla(0x000000, 0.12) },
+            sidebar_edge: if hc { hsla(fg, 0.7) } else if dark { hsla(0xffffff, 0.16) } else { hsla(0xffffff, 0.9) },
             bg_raised: step(0.17, 0., 0.16),
             bg_hover: step(0.22, 0.06, 0.22),
             bg_selected: step(0.27, 0.11, 0.3),
             bg_control: step(0.24, 0.13, 0.26),
-            bg_panel: step(0.05, 0.035, 0.),
-            bg_card: step(0.1, 0., 0.1),
+            bg_panel: step(0.045, 0.025, 0.),
+            bg_card: step(0.09, 0., 0.1),
             text_primary: hsla(lift(fg, 7.), 1.),
             text_secondary: hsla(lift(tier(0.72, 0.9), 4.5), 1.),
             text_tertiary: hsla(lift(tier(0.6, 0.85), 4.5), 1.),

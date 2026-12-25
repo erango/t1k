@@ -158,26 +158,31 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let fresh = ws.outputs_new(ws.active);
     let top = agent.and_then(|a| top_output(ws, a));
 
-    // Prism's own order: the title over a quieter line, controls in capsules.
+    // Prism: the title over its project, and a word in color only when it needs you. What the
+    // agent is doing is in its sidebar row; the branch and context are in the right-hand pane.
     let prism = ui.prism;
-    let mut chip = chip;
-    let mut step = step;
+    let page = ws.overview_page();
+    let title = if page { "Overview".to_string() } else { title };
+    let agent = agent.filter(|_| !page);
+    let (chip, step) = if prism { (None, None) } else { (chip, step) };
+    let paned = prism && !page && (ws.panel.open || ws.viewer.is_some());
     let under = prism.then(|| {
-        let same = project.eq_ignore_ascii_case(&title);
-        let dot = || div().flex_none().text_color(ui.text_disabled).child("·");
+        let loud = agent.and_then(|a| match &a.status {
+            Status::NeedsInput { .. } => Some("Needs you"),
+            Status::Error { .. } => Some("Error"),
+            _ => None,
+        });
         div()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .text_size(px(11.5))
-            .line_height(px(15.))
+            .gap(px(8.))
+            .text_size(px(11.))
+            .line_height(px(14.))
             .text_color(ui.text_secondary)
-            .children(chip.take())
-            .when(!same || branch.is_none(), |d| d.child(div().flex_none().child(project.clone())))
-            .when_some(branch.clone(), |d, b| d.when(!same, |d| d.child(dot())).child(div().flex_shrink().min_w(px(24.)).max_w(px(240.)).truncate().child(b)))
-            // Together, so with no room for the step its dot goes too.
-            .when_some(step.take(), |d, s| d.child(div().flex_1().min_w_0().overflow_hidden().flex().items_center().gap(px(6.)).child(dot()).child(s)))
+            .child(div().min_w_0().truncate().child(if page { crate::overview::counts(ws) } else { project.clone() }))
+            .when_some(loud.zip(alarm), |d, (l, c)| d.child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(c).child(l)))
     });
+    let ctx = ctx.filter(|_| !prism || !page && agent.and_then(crate::context_ui::fill).is_some_and(|f| f.0 >= 70));
     let mut top = top;
 
     div()
@@ -186,7 +191,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(if prism { 10. } else { 12. }))
+        .gap(px(12.))
+        // The capsules sit a little above the band's middle.
+        .when(prism, |d| d.pb(px(crate::prism::BAR_H - 2. * crate::prism::CAPSULE_TOP - crate::prism::CAPSULE_H)))
         .pr(px(12.))
         .pl(px(match ws.sidebar_shown() {
             _ if prism => crate::prism::bar_left(ws),
@@ -204,6 +211,12 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
         })
         .when(!prism, |d| d.border_b_1().border_color(ui.border))
         .on_mouse_down(MouseButton::Left, crate::prism::drag_window)
+        // Prism has no ⋯ button: its menu opens on a right-click.
+        .when(prism, |d| {
+            d.on_mouse_down(MouseButton::Right, cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                this.open_overlay(Overlay::MoreMenu { at: ev.position }, window, cx);
+            }))
+        })
         .when(prism, |d| d.children(crate::prism::leading(ws, cx)))
         // Collapsed by dragging (maybe by mistake): an obvious way back, beside the traffic lights.
         .when(!prism && !matches!(ws.sidebar_shown(), crate::rail::Shown::Full(_)), |d| {
@@ -234,8 +247,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .gap(px(1.))
-                    .child(div().truncate().text_size(px(14.5)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(ui.text_primary).child(title.clone()))
+                    .child(div().truncate().text_size(px(15.)).line_height(px(19.)).font_weight(FontWeight::BOLD).text_color(ui.text_primary).child(title.clone()))
                     .child(under),
             )
         })
@@ -278,7 +290,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
         }))
         .children(crate::broadcast::chip(ws, cx))
         .children(ctx)
-        .when(needs, |d| {
+        .when(needs && !page, |d| {
             d.child(
                 div()
                     .id("open-prompt")
@@ -326,8 +338,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
         // With the sidebar hidden, the usage meter moves here.
         .children((!matches!(ws.sidebar_shown(), crate::rail::Shown::Full(_))).then(|| crate::secure_input::indicator(ws, "secure-strip", cx)).flatten())
         .children((!matches!(ws.sidebar_shown(), crate::rail::Shown::Full(_))).then(|| crate::usage::meter(ws, "usage-strip", cx)).flatten())
-        .when_some(top.take_if(|_| prism), |d, t| d.child(crate::prism::capsule(ws).child(top_half(ws, t, fresh, cx))))
-        .when(prism, |d| d.child(crate::prism::trailing(ws, outputs, fresh, cx)))
+        .when_some(top.take_if(|_| prism).filter(|_| !paned && !page), |d, t| d.child(crate::prism::capsule(ws).child(top_half(ws, t, fresh, cx))))
+        .when(prism && !paned, |d| d.child(crate::prism::trailing(ws, outputs, fresh, cx)))
         .when(!prism, |d| d.child(outputs_button(ws, outputs, fresh, top, cx))
         .child(
             div()
@@ -470,9 +482,12 @@ fn outputs_button(ws: &Workspace, n: usize, fresh: bool, top: Option<TopOutput>,
 }
 
 /// The direct link to a tab's top output: its checks or icon, and its number or title.
-fn top_half(ws: &Workspace, t: TopOutput, fresh: bool, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn top_half(ws: &Workspace, t: TopOutput, fresh: bool, cx: &mut Context<Workspace>) -> gpui::AnyElement {
     let ui = ws.ui;
     let _ = cx;
+    if ui.prism {
+        return prism_top(ws, t, fresh).into_any_element();
+    }
     let url = t.url.clone();
                     div()
                         .id("top-output")
@@ -498,4 +513,37 @@ fn top_half(ws: &Workspace, t: TopOutput, fresh: bool, cx: &mut Context<Workspac
                         .children(t.artifact.as_deref().map(|a| crate::icons::artifact(a, ui.text_secondary, 16.)))
                         .when(!t.kind.is_empty(), |d| d.child(div().when_some(t.state, |d, c| d.text_color(c).font_weight(FontWeight::SEMIBOLD)).child(t.kind)))
                         .child(div().max_w(px(180.)).truncate().font_family(if t.kind == "PR" { "JetBrains Mono" } else { ".SystemUIFont" }).when(t.kind == "PR", |d| d.text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD)).child(t.label))
+                        .into_any_element()
+}
+
+/// Prism: the same link as one quiet label, with the check in color.
+fn prism_top(ws: &Workspace, t: TopOutput, fresh: bool) -> impl IntoElement {
+    let (ui, url, started) = (ws.ui, t.url.clone(), ws.started);
+    let label = if t.kind.is_empty() { t.label } else { format!("{} {}", t.kind, t.label) };
+    let mark = t.glyph.map(|(g, c)| match g {
+        "✓" => crate::round_icons::draw("check", if t.state == Some(crate::github::merged()) { c } else { ui.status_done }, 12.),
+        "✗" => crate::round_icons::draw("close", ui.status_error, 12.),
+        _ => div().size(px(7.)).rounded_full().bg(c).into_any_element(),
+    });
+    div()
+        .id("top-output")
+        .h_full()
+        .px(px(14.))
+        .rounded(px(crate::prism::CAPSULE_H / 2.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if fresh { ui.accent } else { ui.text_primary })
+        .hover(move |d| d.bg(ui.sidebar_selected))
+        .map(|d| match t.pr {
+            Some((number, info)) => d.tooltip(move |_, cx| cx.new(|_| crate::outputs_panel::PrTip { ui, number, info: info.clone(), started }).into()),
+            None => d.tooltip(crate::tooltip::text(ui, t.tooltip)),
+        })
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, _, cx| cx.open_url(&url))
+        .children(mark)
+        .children(t.artifact.as_deref().map(|a| crate::icons::artifact(a, ui.text_primary, 16.)))
+        .child(div().max_w(px(180.)).truncate().child(label))
 }

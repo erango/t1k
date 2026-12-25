@@ -9,18 +9,24 @@
 use gpui::{div, prelude::*, px, Context, Div, FontWeight, MouseButton, Stateful};
 use t1k_themes::UiColors;
 
-use crate::overlay::Overlay;
 use crate::rail::{Shown, RAIL_W};
 use crate::workspace::Workspace;
 
 /// Between the glass and the window's edges.
 pub const INSET: f32 = 8.;
 /// The sidebar's corners: the window's own, less the inset, would be too tight for its size.
-pub const RADIUS: f32 = 16.;
-/// The band the toolbar floats in; its middle is the sidebar title row's and the window buttons'.
+pub const RADIUS: f32 = 18.;
+/// The band the toolbar floats in.
 pub const BAR_H: f32 = 60.;
 /// The toolbar's capsules.
-pub const CAPSULE_H: f32 = 34.;
+pub const CAPSULE_H: f32 = 36.;
+/// From the window's top to the capsules.
+pub const CAPSULE_TOP: f32 = 10.;
+/// The sidebar's title row, inside its glass: its middle is the window buttons'.
+pub const HEAD_H: f32 = 48.;
+/// The right-hand pane: what it opens at, and its narrowest.
+pub const PANE_W: f32 = 300.;
+pub const PANE_MIN: f32 = 280.;
 /// Where the rail starts: under the window buttons, which are wider than it is.
 const RAIL_TOP: f32 = 54.;
 /// Where things beside the window buttons start.
@@ -33,6 +39,7 @@ impl Workspace {
 
     /// The theme's interface colors, in the chosen design.
     pub(crate) fn ui_for(&self, t: &t1k_themes::Theme) -> UiColors {
+        crate::round_icons::set(self.prism());
         if self.prism() { t.prism_ui() } else { t.ui() }
     }
 
@@ -52,13 +59,18 @@ impl Workspace {
 
     /// The window buttons' place in the chosen design.
     pub fn lights_at(&self) -> gpui::Point<gpui::Pixels> {
-        if self.prism() { gpui::point(px(22.), px(23.)) } else { gpui::point(px(12.), px(15.)) }
+        if self.prism() { gpui::point(px(24.), px(25.)) } else { gpui::point(px(12.), px(15.)) }
     }
 
-    /// Height of the title row inside the right-hand panel: in Prism its middle is the
-    /// toolbar's, past the panel's inset and rim.
+    /// Height of the right-hand panel's title row. In Prism the toolbar's last capsule floats
+    /// over its right end.
     pub fn panel_bar_h(&self) -> f32 {
-        if self.prism() { BAR_H - 2. * (INSET + 1.) } else { 44. }
+        self.bar_h()
+    }
+
+    /// Room the panel's title row leaves for that capsule.
+    pub fn panel_bar_end(&self) -> f32 {
+        if self.prism() { TRAILING_W + 12. + 8. } else { 10. }
     }
 
     /// Height of the band at the top of the terminal side.
@@ -72,36 +84,46 @@ pub fn num_font(ui: UiColors) -> &'static str {
     if ui.prism { ".SystemUIFont" } else { "JetBrains Mono" }
 }
 
-/// Glass: the lifted surface, its rim and the shadow it casts on what's under it.
-pub fn glass(d: Div, ws: &Workspace) -> Div {
-    let ui = ws.ui;
-    d.bg(ws.side_bg()).border_1().border_color(ui.sidebar_edge).shadow(vec![gpui::BoxShadow {
-        // Small enough to end inside the toolbar's band: the terminal below would cut it off.
-        color: gpui::black().opacity(if ws.theme.is_dark() { 0.28 } else { 0.1 }),
-        offset: gpui::point(px(0.), px(1.)),
-        blur_radius: px(4.),
-        spread_radius: px(0.),
-    }])
+/// Glass: a lit slab over the content. A hairline rim that's brighter along the top, a dark
+/// line hugging it, and a wide soft shadow below (the canvas's 0 8 28; GPUI's blur is CSS's
+/// halved). `radius` is for the highlight, which follows the corners.
+pub fn lit<E: Styled + ParentElement>(d: E, ws: &Workspace, radius: f32) -> E {
+    let (ui, dark) = (ws.ui, ws.theme.is_dark());
+    let d = d.rounded(px(radius)).bg(ws.side_bg()).border_color(ui.sidebar_edge);
+    if ws.theme.is_high_contrast() {
+        return d.border_1();
+    }
+    let shadow = |y: f32, blur: f32, spread: f32, a: f32| gpui::BoxShadow {
+        color: gpui::black().opacity(a),
+        offset: gpui::point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+    };
+    d.border(px(0.5))
+        .shadow(vec![shadow(8., 14., 0., 0.2), shadow(0., 0., 0.5, if dark { 0.5 } else { 0.14 })])
+        .child(div().absolute().inset_0().rounded(px(radius)).border_t_1().border_color(ui.sidebar_edge))
 }
 
 /// A capsule in the toolbar.
 pub fn capsule(ws: &Workspace) -> Div {
-    glass(div(), ws).flex_none().h(px(CAPSULE_H)).rounded(px(CAPSULE_H / 2.)).flex().items_center().px(px(3.))
+    lit(div().relative(), ws, CAPSULE_H / 2.).flex_none().h(px(CAPSULE_H)).flex().items_center()
 }
+
+/// The last capsule: three buttons and its ends.
+const TRAILING_W: f32 = 3. * 36. + 8.;
 
 /// An icon button inside a capsule.
 pub fn button(id: &'static str, ui: UiColors) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
-        .min_w(px(32.))
-        .h(px(26.))
-        .px(px(6.))
-        .rounded(px(13.))
+        .relative()
+        .min_w(px(36.))
+        .h(px(28.))
+        .rounded(px(14.))
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(5.))
         .hover(move |d| d.bg(ui.sidebar_selected))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
@@ -121,23 +143,14 @@ pub fn placeholder(ws: &Workspace) -> impl IntoElement {
         )
 }
 
-/// The right-hand panel's frame (outputs, context, PRs, the file viewer), `width` from the
-/// window's edge: in Prism it floats as the sidebar does.
+/// The right-hand panel's frame (outputs, context, PRs, the file viewer). In Prism it's content
+/// like the terminal beside it: flush with the window's edges, no glass, one hairline.
 pub fn side_panel(d: Stateful<Div>, ws: &Workspace, width: f32) -> Stateful<Div> {
-    if ws.prism() {
-        // What scrolls ends above the round corners.
-        floating_glass(d, ws).w(px(width - INSET)).h_full().pb(px(6.))
-    } else {
-        d.w(px(width)).flex_none().h_full().bg(ws.ui.bg_panel.opacity(ws.config.window.alpha()))
-    }
-}
-
-/// Holds the floating right-hand panel off the window's edges, on the terminal's color.
-pub fn panel_place(ws: &Workspace, panel: gpui::AnyElement) -> gpui::AnyElement {
+    let d = d.w(px(width)).flex_none().h_full().bg(ws.ui.bg_panel.opacity(ws.config.window.alpha()));
     if !ws.prism() {
-        return panel;
+        return d;
     }
-    div().flex_none().h_full().py(px(INSET)).pr(px(INSET)).when(ws.translucent(), |d| d.bg(ws.term_bg())).child(panel).into_any_element()
+    d.border_l_1().border_color(ws.ui.text_primary.opacity(if ws.theme.is_high_contrast() { 0.7 } else { 0.14 }))
 }
 
 pub fn drag_window(ev: &gpui::MouseDownEvent, window: &mut gpui::Window, _: &mut gpui::App) {
@@ -150,24 +163,12 @@ pub fn drag_window(ev: &gpui::MouseDownEvent, window: &mut gpui::Window, _: &mut
 
 /// Puts the sidebar or the rail in its place.
 pub fn float(d: Stateful<Div>, ws: &Workspace, width: f32, rail: bool) -> Stateful<Div> {
-    floating_glass(d.absolute(), ws)
+    lit(d.absolute(), ws, RADIUS)
         .left(px(INSET))
         .top(px(if rail { RAIL_TOP } else { INSET }))
         .bottom(px(INSET))
         .w(px(width))
         .occlude()
-}
-
-/// The sidebar's and the right-hand panel's surface.
-fn floating_glass(d: Stateful<Div>, ws: &Workspace) -> Stateful<Div> {
-    d.rounded(px(RADIUS)).bg(ws.side_bg()).border_1().border_color(ws.ui.sidebar_edge).shadow(vec![gpui::BoxShadow {
-        // The canvas's 0 8 28, lighter (GPUI's blur is CSS's halved): only 8 pt of it shows
-        // beside the window's edge, where a strong one reads as a grey frame.
-        color: gpui::black().opacity(if ws.theme.is_dark() { 0.28 } else { 0.07 }),
-        offset: gpui::point(px(0.), px(4.)),
-        blur_radius: px(12.),
-        spread_radius: px(0.),
-    }])
 }
 
 /// The toolbar's left end: past the window buttons when they aren't on the sidebar.
@@ -198,7 +199,7 @@ pub fn leading(ws: &Workspace, cx: &mut Context<Workspace>) -> Vec<Div> {
                 .when(needs > 0, |d| {
                     d.child(
                         button("bar-needs", ui)
-                            .min_w(px(24.))
+                            .min_w(px(28.))
                             .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ui.status_needs)
@@ -219,12 +220,19 @@ pub fn leading(ws: &Workspace, cx: &mut Context<Workspace>) -> Vec<Div> {
     out
 }
 
-/// New tab, split, the right-hand panel and the ⋯ menu.
+/// The last capsule, over the right-hand pane when it's open.
+pub fn over_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
+    let outputs = ws.tabs.get(ws.active).map(|t| t.outputs_count()).unwrap_or(0);
+    div().absolute().top(px(CAPSULE_TOP)).right(px(12.)).child(trailing(ws, outputs, ws.outputs_new(ws.active), cx))
+}
+
+/// New tab, split and the right-hand panel.
 pub fn trailing(ws: &Workspace, outputs: usize, fresh: bool, cx: &mut Context<Workspace>) -> Div {
     let ui = ws.ui;
-    let open = ws.panel.open;
+    let open = (ws.panel.open || ws.viewer.is_some()) && !ws.overview_page();
     let keys = &ws.config.keys;
     capsule(ws)
+        .px(px(4.))
         .child(
             button("new-tab", ui)
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -238,34 +246,31 @@ pub fn trailing(ws: &Workspace, outputs: usize, fresh: bool, cx: &mut Context<Wo
         )
         .child(
             button("split", ui)
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::SplitRight), cx))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.overview_page() {
+                        this.close_overlay(window, cx);
+                    }
+                    window.dispatch_action(Box::new(crate::actions::SplitRight), cx)
+                }))
                 .tooltip(crate::tooltip::text(ui, format!("Split right  {}", crate::keymap::display_for(&crate::actions::SplitRight, keys))))
                 .child(crate::icons::window_split(ui.text_primary, 8.3)),
         )
         .child(
             button("outputs-toggle", ui)
                 .when(open, |d| d.bg(ui.sidebar_selected))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_outputs(cx)))
-                .tooltip(crate::tooltip::text(ui, if outputs == 0 { "Outputs · none yet".to_string() } else { format!("Outputs · {outputs}") }))
-                .child(crate::icons::tray(if open { ui.accent } else if outputs == 0 { ui.text_tertiary } else { ui.text_primary }))
-                .when(outputs > 0, |d| {
-                    d.child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(if fresh || open { ui.accent } else { ui.text_secondary })
-                            .font_weight(if fresh { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                            .child(outputs.to_string()),
-                    )
-                }),
-        )
-        .child(
-            button("more", ui)
-                .text_size(px(16.))
-                .text_color(ui.text_secondary)
-                .on_click(cx.listener(|this, ev: &gpui::ClickEvent, window, cx| {
-                    let p = ev.position();
-                    this.open_overlay(Overlay::MoreMenu { at: gpui::point(p.x - px(220.), p.y + px(20.)) }, window, cx);
+                .on_click(cx.listener(|this, _, window, cx| {
+                    // From the overview: back to the tab, with its pane.
+                    if this.overview_page() {
+                        this.close_overlay(window, cx);
+                        if this.panel.open {
+                            return;
+                        }
+                    }
+                    this.toggle_outputs(cx)
                 }))
-                .child("⋯"),
+                .tooltip(crate::tooltip::text(ui, if outputs == 0 { "Outputs, none yet".to_string() } else { format!("Outputs, {outputs}") }))
+                .child(crate::round_icons::draw("inspector", if open { ui.accent } else { ui.text_primary }, 18.))
+                // Something new in it; how many is in the tooltip.
+                .when(fresh && !open, |d| d.child(div().absolute().top(px(3.)).right(px(5.)).size(px(6.)).rounded_full().bg(ui.accent))),
         )
 }

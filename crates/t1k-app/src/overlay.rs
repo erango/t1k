@@ -440,7 +440,9 @@ impl Workspace {
                         let n = crate::overview::flat(&crate::overview::lanes(self)).len();
                         Some(Overlay::Overview { selected: selected.min(n.saturating_sub(1)) })
                     }
-                    k @ ("left" | "right" | "up" | "down") => Some(Overlay::Overview { selected: crate::overview::step(&lanes, selected, k) }),
+                    k @ ("left" | "right" | "up" | "down") => Some(Overlay::Overview {
+                        selected: if self.overview_page() { crate::overview::step_page(&lanes, selected, k, crate::overview::columns(self, window)) } else { crate::overview::step(&lanes, selected, k) },
+                    }),
                     _ => {
                         // Typing in the overview starts a search.
                         let mut q = String::new();
@@ -1190,6 +1192,8 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
             Some(scrim(ws, true, cx).bg(gpui::black().opacity(0.25)).flex().justify_center().items_start().child(panel).into_any_element())
         }
         Overlay::Overview { selected } if ws.setup_samples() => Some(sample_overview(ws, *selected, cx)),
+        // Prism draws it in the terminal's place (`overview::page`).
+        Overlay::Overview { .. } if ws.overview_page() => None,
         Overlay::Overview { selected } => Some(crate::overview::render(ws, *selected, cx)),
         Overlay::Rename { .. } | Overlay::RenameGroup { .. } => {
             let (title, text, hint) = match &ws.overlay {
@@ -2114,7 +2118,7 @@ fn sidebar_view_menu(ws: &Workspace, at: Point<Pixels>, cx: &mut Context<Workspa
             .text_size(px(13.))
             .text_color(ui.text_primary)
             .hover(move |d| d.bg(ui.bg_selected))
-            .child(div().w(px(12.)).text_color(ui.accent).child(if on { "✓" } else { "" }))
+            .child(div().w(px(12.)).text_color(ui.accent).children(on.then(|| crate::icons::mark(ui, "✓", ui.accent, 12.))))
             .child(label)
     };
     let pick = |keys: &'static [&'static str], v: &'static str| {
@@ -2173,9 +2177,17 @@ fn sidebar_view_menu(ws: &Workspace, at: Point<Pixels>, cx: &mut Context<Workspa
     m = m.child(sep());
     m = m.child(check("sv-icons".into(), "Program icons", c.sidebar.app_icons).on_click(flip(&["sidebar", "app_icons"], c.sidebar.app_icons)));
     m = m.child(check("sv-card".into(), "Show details on hover", c.sidebar.hover_card).on_click(flip(&["sidebar", "hover_card"], c.sidebar.hover_card)));
+    if ui.prism {
+        m = m.child(
+            check("sv-active".into(), "Active tabs only", c.sidebar.active_only)
+                .child(div().flex_1())
+                .child(shortcut(ui, &crate::keymap::display_for(&crate::actions::ToggleActiveOnly, &c.keys)))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_active_only(cx))),
+        );
+    }
     m = m.child(sep());
     m = m.child(
-        check("sv-more".into(), "More in Settings…", false).on_click(cx.listener(|this, _, window, cx| {
+        check("sv-more".into(), if ui.prism { "Settings…" } else { "More in Settings…" }, false).on_click(cx.listener(|this, _, window, cx| {
             this.open_overlay(Overlay::Settings { section: crate::settings::Section::Interface }, window, cx)
         })),
     );

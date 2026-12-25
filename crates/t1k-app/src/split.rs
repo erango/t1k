@@ -401,7 +401,7 @@ fn pane_header(ws: &Workspace, t: &Tab, id: PaneId, focused: bool, cx: &mut Cont
             .hover(move |d| d.bg(ui.bg_hover).text_color(ui.text_primary))
             .tooltip(crate::tooltip::text(ui, tip))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(glyph)
+            .map(|d| if ui.prism && glyph == "×" { d.child(crate::icons::mark(ui, glyph, ui.text_secondary, 12.)) } else { d.child(glyph) })
     };
     let keys = &ws.config.keys;
     if ws.confirm_pane.as_ref().is_some_and(|(tid, p)| *tid == t.id && *p == id) {

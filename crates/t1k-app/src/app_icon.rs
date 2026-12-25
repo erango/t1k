@@ -217,6 +217,19 @@ pub fn card_badge(icon: Option<&crate::custom_icon::Icon>, program: Option<&str>
 pub fn program_badge(program: Option<&str>, ui: UiColors, size: f32) -> Div {
     let radius = (size * 0.24).round();
     let base = div().opacity(ui.icon_alpha).size(px(size)).flex_none().rounded(px(radius)).overflow_hidden().flex().items_center().justify_center();
+    // Prism's own tiles (canvas board 1): solid, so they hold up on light glass too.
+    if ui.prism {
+        let name = program.unwrap_or("").trim_start_matches('-').to_ascii_lowercase();
+        let tile = match name.as_str() {
+            "" => Some((ui.bg_control, "prompt", ui.text_secondary)),
+            "cargo" | "rustc" | "rust-analyzer" => Some((rgb(0x54423B).into(), "cargo", rgb(0xE8B394).into())),
+            "node" | "npm" | "npx" | "pnpm" | "yarn" | "bun" | "deno" => Some((rgb(0x2F4A30).into(), "node", rgb(0x8FCE6F).into())),
+            _ => None,
+        };
+        if let Some((fill, mark, color)) = tile {
+            return base.bg(fill).child(crate::round_icons::draw(mark, color, size));
+        }
+    }
     let Some(program) = program else {
         // Shell prompt.
         return base

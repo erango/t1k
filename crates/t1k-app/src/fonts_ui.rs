@@ -312,7 +312,7 @@ fn panel(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> im
                     this.fonts.close();
                     cx.notify();
                 }))
-                .child(div().w(px(14.)).flex_none().text_size(px(12.)).text_color(ui.accent).child(if on { "✓" } else { "" }))
+                .child(div().w(px(14.)).flex_none().text_size(px(12.)).text_color(ui.accent).children(on.then(|| crate::icons::mark(ui, "✓", ui.accent, 12.))))
                 .child(div().flex_1().truncate().text_size(px(13.)).text_color(ui.text_primary).font_family(SharedString::from(f.clone())).child(f)),
         );
     }

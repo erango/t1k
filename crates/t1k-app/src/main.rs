@@ -13,6 +13,7 @@ mod import_ui;
 mod match_term;
 mod drop;
 mod restore;
+mod round_icons;
 mod session_color;
 mod match_ui;
 mod fonts;
@@ -138,7 +139,7 @@ fn main() {
         _ => {}
     }
     session::mark_running();
-    let app = Application::new();
+    let app = Application::new().with_assets(round_icons::Assets);
     // Clicking the Dock icon brings forward the window holding the tab that has waited longest
     // (canvas v3-aq); macOS has already brought the app forward.
     app.on_reopen(|cx| {

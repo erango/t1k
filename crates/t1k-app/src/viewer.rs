@@ -488,24 +488,28 @@ pub fn render(ws: &Workspace, v: &Viewer, cx: &mut Context<Workspace>) -> AnyEle
     let path = v.path.clone();
     let reveal = v.path.clone();
     let system = v.path.clone();
+    let mut title = Some(
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(name))
+            .when(!(ui.prism && place.to_string().is_empty()), |d| {
+                d.child(div().truncate().text_size(px(11.)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child(place))
+            }),
+    );
     let header = div()
-        .h(px(ws.panel_bar_h()))
+        .h(px(if ui.prism { 32. } else { ws.panel_bar_h() }))
         .flex_none()
-        .px(px(14.))
+        .px(px(if ui.prism { 12. } else { 14. }))
+        .when(ui.prism, |d| d.pb(px(6.)))
         .flex()
         .items_center()
         .gap(px(6.))
         .border_b_1()
         .border_color(ui.border)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(name))
-                .child(div().truncate().text_size(px(11.)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child(place)),
-        )
+        .when(!ui.prism, |d| d.child(title.take().unwrap_or_else(div)))
         .when(v.markdown.is_some(), |d| {
             d.child(
                 button("viewer-source", if v.show_source { "Preview" } else { "Source" }).on_click(cx.listener(|this, _, _, cx| {
@@ -527,7 +531,13 @@ pub fn render(ws: &Workspace, v: &Viewer, cx: &mut Context<Workspace>) -> AnyEle
         // The file's own app (Preview, Xcode, a Markdown app...), as Finder would open it.
         .child(button("viewer-system", "Default app").on_click(move |_, _, cx| cx.open_with_system(&system)))
         .child(button("viewer-reveal", "Reveal").on_click(move |_, _, cx| cx.reveal_path(&reveal)))
-        .child(button("viewer-close", "✕").on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx))));
+        .when(!ui.prism, |d| d.child(button("viewer-close", "✕").on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx)))));
+    // Prism: the file's name in the title row, the actions on a line of their own under it.
+    let bar = ui.prism.then(|| {
+        crate::outputs_panel::title_row(ws)
+            .child(crate::outputs_panel::back_button("viewer-close", ui, "Close  esc").on_click(cx.listener(|this, _, _, cx| this.close_viewer(cx))))
+            .children(title.take())
+    });
 
     {
         let mut h = v.hits.borrow_mut();
@@ -620,9 +630,10 @@ pub fn render(ws: &Workspace, v: &Viewer, cx: &mut Context<Workspace>) -> AnyEle
         .key_context("Viewer")
         .on_action(cx.listener(|this, _: &crate::actions::ViewerCopy, _, cx| this.viewer_copy(false, cx)))
         .on_action(cx.listener(|this, _: &crate::actions::ViewerSelectAll, _, cx| this.viewer_select_all(cx)))
-        .map(|d| if ui.prism { crate::prism::side_panel(d, ws, 568.) } else { d.w(px(560.)).flex_none().h_full().bg(ui.bg_raised).border_l_1().border_color(ui.border) })
+        .map(|d| if ui.prism { crate::prism::side_panel(d, ws, 560.) } else { d.w(px(560.)).flex_none().h_full().bg(ui.bg_raised).border_l_1().border_color(ui.border) })
         .flex()
         .flex_col()
+        .children(bar)
         .child(header)
         .child(body)
         .into_any_element()

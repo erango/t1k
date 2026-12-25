@@ -156,7 +156,7 @@ pub fn populate(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Worksp
     ws.hooks_installed = true;
     ws.match_hidden = true;
     ws.config.sidebar.second_line = "status".into();
-    ws.config.sidebar.width = 340.;
+    ws.config.sidebar.width = if ws.prism() { 300. } else { 340. };
     ws.config.terminal.font.family = "JetBrains Mono".into();
 
     for (i, spec) in specs().into_iter().enumerate() {
