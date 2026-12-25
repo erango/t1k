@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.45</title>
+      <pubDate>Fri, 25 Dec 2026 10:00:32 +0200</pubDate>
+      <sparkle:version>0.1.45</sparkle:version>
+      <sparkle:shortVersionString>0.1.45</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.45</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>A second design: Prism. A floating glass sidebar, a toolbar of round buttons and softer corners. Pick it in Settings › Appearance › Design; it switches at once and works with every theme. Today&#x27;s look is now called Phosphor and stays the default</li><li>Prism&#x27;s toolbar has new tab and split buttons, and shows the tab&#x27;s title with its status, project, branch and latest step underneath</li><li>Set up T1K asks which design you want</li><li>New app icon: Prism, in Settings › Appearance › App icon. It works with either design</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.45/T1K-0.1.45.zip" type="application/octet-stream" sparkle:edSignature="iWKv8fEpNDRXD+OZF8fm9YMzrxY+18GWRHZ1QdDdv3/xo0vYflNuWKPlp5o7MZoiDzRdnvXgpHP6aRXkypzJCg==" length="15453163" />
+    </item>
+    <item>
       <title>T1K 0.1.44</title>
       <pubDate>Fri, 25 Dec 2026 01:53:11 +0200</pubDate>
       <sparkle:version>0.1.44</sparkle:version>
