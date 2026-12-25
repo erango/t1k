@@ -3,6 +3,16 @@
   <channel>
     <title>T1K</title>
     <item>
+      <title>T1K 0.1.48</title>
+      <pubDate>Sat, 26 Dec 2026 01:00:12 +0200</pubDate>
+      <sparkle:version>0.1.48</sparkle:version>
+      <sparkle:shortVersionString>0.1.48</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/erango/t1k/releases/tag/v0.1.48</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<ul><li>In Prism, the spacing and icons in both side panes grow with your text size, and row density applies to group headings and the right-hand pane too.</li><li>The right-hand pane in Prism lists files right after pull requests, and its scrollbar shows only while you scroll or point at it.</li><li>Pointing at a tab in Prism swaps its time for the close button, instead of drawing one over the other.</li><li>The hide sidebar button in Prism lines up with the tabs below it.</li></ul>]]></description>
+      <enclosure url="https://github.com/erango/t1k/releases/download/v0.1.48/T1K-0.1.48.zip" type="application/octet-stream" sparkle:edSignature="gc7P1uguxSTX/n6aYvfCcVvNkXrCRL+AxH5FRMlb+fIF5nFmt/Ft0eLKcov3sU+zmJVfLuZAqformOsDtX/HCw==" length="16115072" />
+    </item>
+    <item>
       <title>T1K 0.1.47</title>
       <pubDate>Fri, 25 Dec 2026 14:56:36 +0200</pubDate>
       <sparkle:version>0.1.47</sparkle:version>
