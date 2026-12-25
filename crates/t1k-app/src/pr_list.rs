@@ -184,10 +184,10 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
 
     let caret = if l.typing { "▏" } else { "" };
     let field = div()
-        .mx(px(10.))
+        .mx(px(if ui.prism { 2. * ui.z(10.) } else { 10. }))
         .mt(px(2.))
         .mb(px(6.))
-        .h(px(30.))
+        .h(px(ui.z(30.)))
         .flex_none()
         .px(px(10.))
         .rounded(ui.r(7.))
@@ -210,7 +210,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
         let on = on_mentioned == to;
         div()
             .id(id)
-            .h(px(26.))
+            .h(px(ui.z(26.)))
             .px(px(6.))
             .rounded(ui.r(5.))
             .flex()
@@ -232,7 +232,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
             .child(div().font_weight(FontWeight::NORMAL).text_color(ui.text_disabled).child(n.to_string()))
     };
     let tabs = split.then(|| {
-        div().flex_none().px(px(10.)).pb(px(4.)).flex().gap(px(6.)).child(tab("prs-opened", "Opened here", counts.0, false)).child(tab("prs-mentioned", "Mentioned", counts.1, true))
+        div().flex_none().px(px(if ui.prism { 2. * ui.z(10.) - 6. } else { 10. })).pb(px(4.)).flex().gap(px(6.)).child(tab("prs-opened", "Opened here", counts.0, false)).child(tab("prs-mentioned", "Mentioned", counts.1, true))
     });
 
     let rows = Rc::new(lines(&shown, &ws.panel, &l.folded));
@@ -250,7 +250,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
         let list = uniform_list("prs-lines", rows.len(), move |range, _, _| range.map(|i| line(&rows[i], i, ui, k, &entity)).collect::<Vec<_>>())
             .track_scroll(l.scroll.clone())
             .size_full()
-            .px(px(6.));
+            .px(px(if ui.prism { 2. * ui.z(10.) - 8. } else { 6. }));
         let base = l.scroll.0.borrow().base_handle.clone();
         div()
             .flex_1()
@@ -259,7 +259,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
             // Scrolling alone doesn't re-render the workspace, and the scrollbar is drawn by it.
             .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
             .child(list)
-            .child(crate::scroll_bar::overlay(&base, &ws.outputs_bar, ui.text_tertiary))
+            .child(crate::scroll_bar::overlay(&base, &ws.outputs_bar, ui.text_tertiary, ui.prism))
             .into_any_element()
     };
 
@@ -295,7 +295,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
 
 fn line(row: &Line, i: usize, ui: t1k_themes::UiColors, k: f32, ws: &gpui::Entity<Workspace>) -> AnyElement {
     let id = SharedString::from(format!("prs-{i}"));
-    let base = div().id(id.clone()).group(id.clone()).h(px(30.)).w_full().px(px(8.)).rounded(ui.r(6.)).flex().items_center().gap(px(8.)).cursor_pointer().hover(move |d| d.bg(ui.bg_hover));
+    let base = div().id(id.clone()).group(id.clone()).h(px(ui.h(30.))).w_full().px(px(8.)).rounded(ui.r(6.)).flex().items_center().gap(px(8.)).cursor_pointer().hover(move |d| d.bg(ui.bg_hover));
     match row {
         Line::Repo { key, n, folded } => {
             let (ws, repo) = (ws.clone(), key.clone());
@@ -310,7 +310,7 @@ fn line(row: &Line, i: usize, ui: t1k_themes::UiColors, k: f32, ws: &gpui::Entit
                 })
             })
             .tooltip(crate::tooltip::text(ui, key.clone()))
-            .child(crate::icons::caret(ui.text_tertiary, !folded))
+            .child(crate::icons::caret_in(ui, ui.text_tertiary, !folded))
             .child(div().min_w_0().truncate().font_family("JetBrains Mono").text_size(px(12. * k)).text_color(ui.text_primary).child(key.rsplit('/').next().unwrap_or(key).to_string()))
             .child(div().text_size(px(12. * k)).text_color(ui.text_disabled).child(n.to_string()))
             .into_any_element()

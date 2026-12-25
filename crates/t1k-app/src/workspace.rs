@@ -337,7 +337,7 @@ pub struct Workspace {
     pub theme: &'static Theme,
     pub ui: UiColors,
     /// The theme's colors with the window active; `ui` is these, dimmed while it's inactive.
-    ui_base: UiColors,
+    pub(crate) ui_base: UiColors,
     /// Fade toward the inactive look: (from, to, started, seconds).
     dim: (f32, f32, Instant, f32),
     dim_anim: Option<Task<()>>,

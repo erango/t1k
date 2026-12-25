@@ -92,6 +92,10 @@ pub struct UiColors {
     pub bg_panel: Hsla,
     /// Grouped cards in Settings.
     pub bg_card: Hsla,
+    /// Prism: how much larger than designed (at 13 pt text) icons and gaps are (`z`).
+    pub zoom: f32,
+    /// Prism: the same for the heights of rows and headings, which follow density too (`h`).
+    pub air: f32,
 }
 
 fn blend(a: Hsla, b: Hsla, t: f32) -> Hsla {
@@ -116,6 +120,17 @@ impl UiColors {
             phosphor + 8.
         };
         gpui::px(r)
+    }
+
+    /// An icon's size or a gap, grown in Prism with the interface's text. Phosphor's stay put.
+    pub fn z(&self, v: f32) -> f32 {
+        if self.prism { (v * self.zoom * 2.).round() / 2. } else { v }
+    }
+
+    /// A row's or heading's height (or the room above one), grown in Prism with the text and
+    /// the density, as the tab rows are.
+    pub fn h(&self, v: f32) -> f32 {
+        if self.prism { (v * self.air * 2.).round() / 2. } else { v }
     }
 
     /// The corner of a control `h` high: a capsule in Prism.
@@ -266,6 +281,8 @@ impl Theme {
             sidebar_selected: hsla(bg, 1.),
             bg_panel: hsla(sidebar, 1.),
             bg_card: hsla(bg, 1.),
+            zoom: 1.,
+            air: 1.,
         }
     }
 

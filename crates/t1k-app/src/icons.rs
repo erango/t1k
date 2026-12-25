@@ -103,6 +103,11 @@ pub fn fewer_rows_at(color: Hsla, size: f32) -> gpui::AnyElement {
 }
 
 /// A small filled caret: pointing down (open) or right (folded), like a disclosure triangle.
+/// The caret beside text that scales: Prism's grows with it.
+pub fn caret_in(ui: t1k_themes::UiColors, color: Hsla, open: bool) -> gpui::AnyElement {
+    if ui.prism { crate::round_icons::draw(if open { "open" } else { "folded" }, color, ui.z(9.)) } else { caret(color, open) }
+}
+
 pub fn caret(color: Hsla, open: bool) -> gpui::AnyElement {
     if crate::round_icons::on() {
         return crate::round_icons::draw(if open { "open" } else { "folded" }, color, 9.);
@@ -178,18 +183,19 @@ pub fn mark(ui: t1k_themes::UiColors, glyph: &'static str, color: Hsla, size: f3
 }
 
 /// Four tiles: the overview.
-pub fn tiles(color: Hsla) -> impl IntoElement {
-    crate::round_icons::draw("tiles", color, 16.)
+pub fn tiles(color: Hsla, size: f32) -> impl IntoElement {
+    crate::round_icons::draw("tiles", color, size)
 }
 
 /// Needs you, in Prism: a filled disc (a triangle for an error) with a cut-out "!".
-pub fn alert(color: Hsla, on: Hsla, error: bool) -> impl IntoElement {
-    let bar = move |top: f32, h: f32| div().absolute().left(px(7.2)).top(px(top + if error { 1.2 } else { 0. })).w(px(1.6)).h(px(h)).rounded(px(0.8)).bg(on);
+pub fn alert(color: Hsla, on: Hsla, error: bool, size: f32) -> impl IntoElement {
+    let s = size / 16.;
+    let bar = move |top: f32, h: f32| div().absolute().left(px(7.2 * s)).top(px((top + if error { 1.2 } else { 0. }) * s)).w(px(1.6 * s)).h(px(h * s)).rounded(px(0.8 * s)).bg(on);
     div()
         .relative()
         .flex_none()
-        .size(px(16.))
-        .child(crate::round_icons::draw(if error { "alert-stop" } else { "alert-disc" }, color, 16.))
+        .size(px(size))
+        .child(crate::round_icons::draw(if error { "alert-stop" } else { "alert-disc" }, color, size))
         .child(bar(4.2, 4.8))
         .child(bar(10.3, 1.7))
 }

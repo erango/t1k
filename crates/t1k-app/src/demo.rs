@@ -158,6 +158,22 @@ pub fn populate(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Worksp
     ws.config.sidebar.second_line = "status".into();
     ws.config.sidebar.width = if ws.prism() { 300. } else { 340. };
     ws.config.terminal.font.family = "JetBrains Mono".into();
+    // `T1K_DEBUG_INTERFACE=<text size>[,<density>[,<sidebar width>[,counts]]]`: the demo reads no config.toml.
+    if let Ok(v) = std::env::var("T1K_DEBUG_INTERFACE") {
+        let mut v = v.split(',');
+        if let Some(size) = v.next().and_then(|s| s.parse().ok()) {
+            ws.config.interface.text_size = size;
+        }
+        if let Some(d) = v.next() {
+            ws.config.interface.density = d.into();
+        }
+        if let Some(w) = v.next().and_then(|s| s.parse().ok()) {
+            ws.config.sidebar.width = w;
+        }
+        ws.config.interface.group_counts = v.next() == Some("counts");
+        ws.ui_base = ws.ui_for(ws.theme);
+        ws.ui = ws.ui_base;
+    }
 
     for (i, spec) in specs().into_iter().enumerate() {
         ws.open_tab(None, None, window, cx);
@@ -219,6 +235,10 @@ pub fn populate(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Worksp
         ws.usage.insert(AgentKind::Claude, Usage { windows: vec![w("5h", 34., 140), w("7d", 22., 3 * 1440 + 300)], at: t - 60 });
     }
 
+    // `T1K_DEBUG_HOVER=<title>`: that row as if pointed at.
+    if let Ok(title) = std::env::var("T1K_DEBUG_HOVER") {
+        ws.hover_row = ws.tabs.iter().find(|t| t.title().starts_with(&title)).map(|t| t.id.clone());
+    }
     let find = |ws: &Workspace, title: &str| ws.tabs.iter().position(|t| t.title() == title).unwrap_or(0);
     let active = match scene().as_str() {
         "needs" => find(ws, "Add staging RDS replica"),

@@ -90,6 +90,8 @@ Debug environment variables (all read at launch):
 | `T1K_DEBUG_OVERLAY=switcher-closed` | ⌘P on its Closed chip (tab history, canvas v3-bi). History lives in `history/cards.jsonl` (one card per line) and `history/<id>.gz` under the support folder; write made-up cards there in a test HOME. `T1K_DEBUG_REOPEN=<card id>` reopens one at launch |
 | `T1K_DEBUG_CLOSE=<title>[\|<title>…][,undo][,at:<ms>]` | 2.5 s after launch closes the tabs whose titles start that way (`group:<title>`: that tab's group), and with `undo` brings them back 1.5 s later. `at` stops the animation at that moment, for screenshots |
 | `T1K_DEBUG_PRISM_NOTE=offer\|trying` | The "New design: Prism" card (with `T1K_DESIGN=phosphor`) / the "You're trying Prism" card (with `prism`); `T1K_DEBUG_OVERLAY=compare-designs` opens the larger view. Its pictures are `resources/designs/` (`docs/screenshots/README.md`) |
+| `T1K_DEBUG_INTERFACE=<text size>[,<density>[,<sidebar width>[,counts]]]` | The demo at that size (it reads no config.toml), e.g. `16,spacious,390`. Check any Prism spacing change at 13 and 16+: its heights go through `ui.h()` and its icons and gaps through `ui.z()`, which grow with the text |
+| `T1K_DEBUG_HOVER=<title>` | The demo with that sidebar row as if pointed at (its × showing) |
 | `T1K_DEBUG_ACTIVE=1` | With `T1K_DEBUG_BACKGROUND`: draws the window as if it were in front |
 | `T1K_DESIGN=phosphor\|prism` | Overrides `interface.design` (the demo reads no config.toml) |
 | `T1K_DEBUG_SHOT=<file.png>[,<seconds>]` | Saves the window's own drawing (default 3 s after launch) and quits. Works with the screen locked. Doesn't include the traffic lights or Core Animation layers (spinners); the log says where the close button is |

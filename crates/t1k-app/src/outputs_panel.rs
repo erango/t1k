@@ -129,8 +129,8 @@ fn heading_style<E: Styled>(d: E, ui: UiColors, k: f32) -> E {
 /// Above a section's heading: the first one sits closer to the title row.
 fn above(ui: UiColors, first: bool) -> f32 {
     match (ui.prism, first) {
-        (true, true) => 12.,
-        (true, false) => 20.,
+        (true, true) => ui.z(12.),
+        (true, false) => ui.h(20.),
         (_, true) => 6.,
         _ => 22.,
     }
@@ -660,13 +660,13 @@ pub fn checks_part(ui: UiColors, info: &PrInfo, started: Instant) -> Option<Div>
 
 /// The checks as a line of their own, in words and in their color (Prism's PR card).
 fn card_checks(ui: UiColors, info: &PrInfo, started: Instant) -> Option<Div> {
-    let row = div().flex().items_center().gap(px(6.));
+    let row = div().flex().items_center().gap(px(ui.z(6.)));
     let plural = |n: u32| if n == 1 { "" } else { "s" };
     Some(match info.ci() {
         Checks::None => return None,
-        Checks::Passing(_) => row.text_color(ui.status_done).child(crate::round_icons::draw("check", ui.status_done, 11.)).child("All checks passed"),
+        Checks::Passing(_) => row.text_color(ui.status_done).child(crate::round_icons::draw("check", ui.status_done, ui.z(11.))).child("All checks passed"),
         Checks::Running => row.text_color(ui.text_secondary).child(div().size(px(11.)).flex_none().child(crate::sidebar::spinner_sized(ui.status_working, started, 4.25))).child("Checks running"),
-        Checks::Failing(n) => row.text_color(ui.status_error).child(crate::round_icons::draw("close", ui.status_error, 11.)).child(format!("{n} check{} failed", plural(n))),
+        Checks::Failing(n) => row.text_color(ui.status_error).child(crate::round_icons::draw("close", ui.status_error, ui.z(11.))).child(format!("{n} check{} failed", plural(n))),
     })
 }
 
@@ -687,7 +687,8 @@ pub fn title_row(ws: &Workspace) -> Div {
     div()
         .h(px(ws.panel_bar_h()))
         .flex_none()
-        .pl(px(12.))
+        // A button there has 8 of its own, so its text starts where the rows' does.
+        .pl(px(2. * ws.ui.z(10.) - 8.))
         .pr(px(ws.panel_bar_end()))
         .pb(px(crate::prism::BAR_H - 2. * crate::prism::CAPSULE_TOP - crate::prism::CAPSULE_H))
         .flex()
@@ -719,7 +720,7 @@ fn session_section(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyEle
     let (ui, k) = (ws.ui, ws.config.interface.text_scale());
     let tab = ws.tabs.get(ws.active)?;
     let agent = tab.agent.as_ref();
-    let row = |name: &'static str| div().h(px(25.)).px(px(10.)).flex().items_center().text_size(px(12. * k)).text_color(ui.text_primary).child(div().w(px(76.)).flex_none().text_color(ui.text_secondary).child(name));
+    let row = |name: &'static str| div().h(px(ui.h(25.))).px(px(ui.z(10.))).flex().items_center().text_size(px(12. * k)).text_color(ui.text_primary).child(div().w(px(ui.z(76.))).flex_none().text_color(ui.text_secondary).child(name));
     let value = |s: String| div().flex_1().min_w_0().truncate().child(s);
     let context = agent.filter(|a| a.status != t1k_agent::Status::Ended).and_then(crate::context_ui::fill).map(|(p, ..)| {
         let c = if p >= 90 { ui.status_error } else if p >= 70 { ui.status_needs } else { ui.text_secondary };
@@ -736,7 +737,7 @@ fn session_section(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyEle
             .child(
                 div().flex_1().h(px(5.)).rounded(px(2.5)).bg(ui.text_primary.opacity(0.14)).child(div().h_full().w(gpui::relative(p.min(100) as f32 / 100.)).rounded(px(2.5)).bg(c)),
             )
-            .child(div().w(px(38.)).flex_none().flex().justify_end().child(format!("{p}%")))
+            .child(div().w(px(ui.z(38.))).flex_none().flex().justify_end().child(format!("{p}%")))
     });
     Some(
         div()
@@ -744,7 +745,7 @@ fn session_section(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyEle
             .flex()
             .flex_col()
             .mt(px(above(ui, false)))
-            .child(heading_style(div().h(px(28.)).mb(px(2.)).px(px(10.)).flex().items_center(), ui, k).child("Session"))
+            .child(heading_style(div().h(px(ui.z(28.))).mb(px(ui.z(2.))).px(px(ui.z(10.))).flex().items_center(), ui, k).child("Session"))
             .children(agent.map(|a| row("Agent").child(value(a.kind.label().to_string()))))
             .children(tab.branch().map(|b| row("Branch").child(value(b.to_string()))))
             .children(tab.cwd.as_deref().map(|c| row("Folder").child(value(crate::groups::tilde(c)))))
@@ -769,7 +770,7 @@ pub fn review_part(ui: UiColors, info: &PrInfo) -> Option<Div> {
 /// A small mark: drawn in Prism, a glyph in Phosphor.
 fn mark(ui: UiColors, name: &str, glyph: &'static str, color: Hsla) -> Div {
     let d = div().flex_none().text_color(color);
-    if ui.prism { d.child(crate::round_icons::draw(name, color, 11.)) } else { d.child(glyph) }
+    if ui.prism { d.child(crate::round_icons::draw(name, color, ui.z(11.))) } else { d.child(glyph) }
 }
 
 /// Checks, a quiet dot, then review; the dot only when both are there.
@@ -903,7 +904,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .child(
                 menu_btn("outputs-scope", PanelMenu::Scope)
                     .child(div().text_size(px(12. * k)).text_color(ui.text_secondary).child(scope_label))
-                    .child(crate::icons::caret(ui.text_tertiary, true)),
+                    .child(crate::icons::caret_in(ui, ui.text_tertiary, true)),
             )
         });
     // Prism: the toolbar's last capsule floats over this row's right end, so what's left says
@@ -929,7 +930,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     Some(f) => format!("{scope_label}, {}", f.label()),
                     None => scope_label.to_string(),
                 })
-                .child(crate::icons::caret(ui.text_tertiary, true)),
+                .child(crate::icons::caret_in(ui, ui.text_tertiary, true)),
         )
     };
     if on_context {
@@ -980,7 +981,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         let mut m = div()
             .id("outputs-menu")
             .absolute()
-            .map(|d| if ui.prism { d.top(px(46.)).left(px(12.)) } else { d.top(px(ws.panel_bar_h() - 4.)).right(px(10.)) })
+            .map(|d| if ui.prism { d.top(px(46.)).left(px(2. * ui.z(10.) - 8.)) } else { d.top(px(ws.panel_bar_h() - 4.)).right(px(10.)) })
             .w(px(220.))
             .p(px(5.))
             .rounded(ui.r(9.))
@@ -1040,15 +1041,19 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         .overflow_y_scroll()
         .track_scroll(&ws.outputs_scroll)
         // Scrolling alone doesn't re-render the workspace, and the scrollbar is drawn by it.
-        .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify())).px(px(if ui.prism { 10. } else { 6. })).pb(px(12.)).flex().flex_col();
+        .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify())).px(px(if ui.prism { ui.z(10.) } else { 6. })).pb(px(12.)).flex().flex_col();
     // Sections by kind (design): PRs as cards first, then docs/artifacts, tickets, deploys, files.
-    let sections: [(&str, &[Kind]); 5] = [
+    let mut sections: [(&str, &[Kind]); 5] = [
         ("PULL REQUESTS", &[Kind::Pr]),
         ("DOCS + ARTIFACTS", &[Kind::Doc, Kind::Artifact]),
         ("TICKETS", &[Kind::Ticket]),
         ("DEPLOYS", &[Kind::Deploy]),
         ("FILES", &[Kind::File]),
     ];
+    if ui.prism {
+        // Canvas board 3: files right after the PRs.
+        sections[1..].rotate_right(1);
+    }
     // The demo's files are made up: they'd all read as deleted.
     let demo = crate::demo::on();
     let mut n = 0usize;
@@ -1185,10 +1190,10 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .id(SharedString::from(format!("section-{label}")))
                 .group(group.clone())
                 .flex_none()
-                .h(px(28.))
+                .h(px(ui.z(28.)))
                 .mt(px(above(ui, first_section)))
-                .when(ui.prism, |d| d.mb(px(4.)))
-                .px(px(10.))
+                .when(ui.prism, |d| d.mb(px(ui.z(4.))))
+                .px(px(ui.z(10.)))
                 .rounded(ui.r(6.))
                 .flex()
                 .items_center()
@@ -1216,7 +1221,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .font_weight(FontWeight::NORMAL)
                         .text_color(ui.text_disabled)
                         .child(total.to_string())
-                        .child(crate::icons::caret(ui.text_disabled, !folded)),
+                        .child(crate::icons::caret_in(ui, ui.text_disabled, !folded)),
                 )
                 .child(div().flex_1())
                 // "Show only" this kind, while the heading is hovered (the filter menu has them all).
@@ -1269,9 +1274,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     };
                     list = list.child(
                         div()
-                            .h(px(28.))
+                            .h(px(ui.h(28.)))
                             .flex_none()
-                            .pl(px(38.))
+                            .pl(px(if ui.prism { ui.z(10.) + ui.z(18.) + ui.z(10.) - 4. } else { 38. }))
                             .flex()
                             .items_center()
                             .text_size(px(12. * k))
@@ -1408,18 +1413,19 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     div()
                         .id(row_id.clone())
                         .group(row_id.clone())
-                        .h(px(46.))
+                        .h(px(if ui.prism { ui.h(40.) } else { 46. }))
+                        .when(ui.prism, |d| d.mb(px(ui.z(4.))))
                         .flex_none()
                         .relative()
-                        .px(px(10.))
+                        .px(px(ui.z(10.)))
                         .rounded(ui.r(6.))
                         .flex()
                         .items_center()
-                        .gap(px(if ui.prism { 10. } else { 12. }))
+                        .gap(px(if ui.prism { ui.z(10.) } else { 12. }))
                         .hover(move |d| d.bg(ui.bg_hover))
                         .on_click(open)
                         // The state's color stays (open, merged, closed at a glance).
-                        .child(div().w(px(if ui.prism { 18. } else { 20. })).h(px(20.)).flex_none().flex().items_center().justify_center().child(crate::icons::artifact(mark, mark_color, 16.)))
+                        .child(div().w(px(if ui.prism { ui.z(18.) } else { 20. })).h(px(ui.z(20.))).flex_none().flex().items_center().justify_center().child(crate::icons::artifact(mark, mark_color, ui.z(16.))))
                         .child(
                             div()
                                 .flex_1()
@@ -1461,16 +1467,16 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             .group(row_id.clone())
                             .relative()
                             .flex_none()
-                            .mx(px(10.))
-                            .mb(px(8.))
-                            .p(px(14.))
+                            .mx(px(ui.z(10.)))
+                            .mb(px(ui.z(8.)))
+                            .p(px(ui.z(14.)))
                             .rounded(px(12.))
                             .bg(ui.text_primary.opacity(0.08))
                             .hover(move |d| d.bg(ui.text_primary.opacity(0.12)))
                             .on_click(open)
                             .flex()
                             .flex_col()
-                            .gap(px(5.))
+                            .gap(px(ui.z(5.)))
                             .child(
                                 div()
                                     .id(SharedString::from(format!("title-{n}")))
@@ -1483,7 +1489,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             )
                             .child(div().truncate().text_size(px(12. * k)).line_height(px(16. * k)).text_color(ui.text_secondary).child(place))
                             .children(card_checks(ui, &p, ws.started).map(|d| d.text_size(px(12. * k)).line_height(px(16. * k))))
-                            .children(review_part(ui, &p).map(|d| d.gap(px(6.)).text_size(px(12. * k)).line_height(px(16. * k))))
+                            .children(review_part(ui, &p).map(|d| d.gap(px(ui.z(6.))).text_size(px(12. * k)).line_height(px(16. * k))))
                             .child(hover_buttons.absolute().right(px(8.)).bottom(px(8.)).rounded(px(6.)).bg(ui.bg_hover)),
                     );
                     continue;
@@ -1576,15 +1582,15 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 div()
                     .id(row_id.clone())
                     .group(row_id.clone())
-                    .h(px(if ui.prism { 40. } else { 30. }))
-                    .when(ui.prism, |d| d.mb(px(4.)))
+                    .h(px(if ui.prism { ui.h(40.) } else { 30. }))
+                    .when(ui.prism, |d| d.mb(px(ui.z(4.))))
                     .flex_none()
                     .relative()
-                    .px(px(10.))
+                    .px(px(ui.z(10.)))
                     .rounded(ui.r(6.))
                     .flex()
                     .items_center()
-                    .gap(px(if ui.prism { 10. } else { 12. }))
+                    .gap(px(if ui.prism { ui.z(10.) } else { 12. }))
                     .hover(move |d| d.bg(ui.bg_hover))
                     .tooltip(crate::tooltip::text(ui, tip))
                     // A deleted file: nothing to open, only its path to copy.
@@ -1592,9 +1598,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .when(gone, |d| d.opacity(0.6))
                     // The kind's icon, gray, in a 20 pt slot so every title lines up.
                     .child(
-                        div().w(px(if ui.prism { 18. } else { 20. })).h(px(20.)).flex_none().flex().items_center().justify_center().map(|d| match glyph {
-                            Some(g) if ui.prism => d.child(crate::icons::artifact(g, if gone { ui.text_disabled } else { ui.accent }, 16.)),
-                            None if ui.prism => d.child(crate::round_icons::draw("deploy", ui.accent, 16.)),
+                        div().w(px(if ui.prism { ui.z(18.) } else { 20. })).h(px(ui.z(20.))).flex_none().flex().items_center().justify_center().map(|d| match glyph {
+                            Some(g) if ui.prism => d.child(crate::icons::artifact(g, if gone { ui.text_disabled } else { ui.accent }, ui.z(16.))),
+                            None if ui.prism => d.child(crate::round_icons::draw("deploy", ui.accent, ui.z(16.))),
                             Some(g) => d.child(crate::icons::artifact(g, if gone { ui.text_disabled } else { tone }, if o.kind == Kind::Ticket { 14. } else { 16. })),
                             None => d.text_size(px(12. * k)).text_color(tone).child(icon(o.kind)),
                         }),
@@ -1623,21 +1629,21 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             list = list.child(
                 div()
                     .id(SharedString::from(format!("links-{label}")))
-                    .h(px(28.))
-                    .px(px(10.))
+                    .h(px(ui.h(28.)))
+                    .px(px(ui.z(10.)))
                     .rounded(ui.r(6.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(if ui.prism { ui.z(10.) } else { 8. }))
                     .cursor_pointer()
                     .hover(move |d| d.bg(ui.bg_hover))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.panel.links_open = !this.panel.links_open;
                         cx.notify();
                     }))
-                    .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().child(crate::icons::artifact("link", ui.text_tertiary, 16.)))
+                    .child(div().w(px(if ui.prism { ui.z(18.) } else { 20. })).h(px(ui.z(20.))).flex_none().flex().items_center().justify_center().child(crate::icons::artifact("link", ui.text_tertiary, ui.z(16.))))
                     .child(div().flex_1().text_size(px(12.5 * k)).text_color(ui.text_secondary).child(if links_open { "Hide artifact links".to_string() } else { format!("{links} more links") }))
-                    .child(crate::icons::caret(ui.text_tertiary, links_open)),
+                    .child(crate::icons::caret_in(ui, ui.text_tertiary, links_open)),
             );
         }
     }
@@ -1648,7 +1654,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         use crate::triggers::RunEnd;
         let tone = ui.text_tertiary;
         list = list.child(
-            div().h(px(28.)).mt(px(above(ui, hue_n == 0))).px(px(10.)).flex().items_center().gap(px(6.)).map(|d| heading_style(d, ui, k)).child("Triggers").child(div().text_size(px(12. * k)).font_weight(FontWeight::NORMAL).text_color(ui.text_disabled).child(fired.len().to_string())),
+            div().h(px(ui.z(28.))).mt(px(above(ui, hue_n == 0))).px(px(ui.z(10.))).flex().items_center().gap(px(6.)).map(|d| heading_style(d, ui, k)).child("Triggers").child(div().text_size(px(12. * k)).font_weight(FontWeight::NORMAL).text_color(ui.text_disabled).child(fired.len().to_string())),
         );
         let clock = |t: SystemTime| crate::usage::clock(t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
         for f in fired {
@@ -1669,20 +1675,20 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .id(group.clone())
                     .group(group.clone())
                     .relative()
-                    .h(px(28.))
+                    .h(px(ui.h(28.)))
                     .flex_none()
-                    .px(px(10.))
+                    .px(px(ui.z(10.)))
                     .rounded(ui.r(6.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(ui.z(8.)))
                     .cursor_pointer()
                     .hover(move |d| d.bg(ui.bg_hover))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.trig.open = if this.trig.open == Some(id) { None } else { Some(id) };
                         cx.notify();
                     }))
-                    .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().child(mark))
+                    .child(div().size(px(ui.z(20.))).flex_none().flex().items_center().justify_center().child(mark))
                     .child(
                         div()
                             .flex_1()
@@ -1696,7 +1702,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     // How long ago; the clock time while hovered.
                     .child(div().flex_none().font_family(crate::prism::num_font(ui)).text_size(px(10.5 * k)).text_color(ui.text_tertiary).group_hover(group.clone(), |d| d.invisible()).child(age(f.at)))
                     .child(div().absolute().right(px(28.)).invisible().group_hover(group.clone(), |d| d.visible()).font_family(crate::prism::num_font(ui)).text_size(px(10.5 * k)).text_color(ui.text_secondary).child(clock(f.at)))
-                    .child(div().flex_none().text_size(px(11.)).text_color(ui.text_tertiary).map(|d| if ui.prism { d.child(crate::icons::caret(ui.text_tertiary, open)) } else { d.child(if open { "⌄" } else { "›" }) })),
+                    .child(div().flex_none().text_size(px(11.)).text_color(ui.text_tertiary).map(|d| if ui.prism { d.child(crate::icons::caret_in(ui, ui.text_tertiary, open)) } else { d.child(if open { "⌄" } else { "›" }) })),
             );
             if open {
                 let kv = |key: &'static str, val: String, mono: bool, color: gpui::Hsla| {
@@ -1707,7 +1713,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .child(div().w(px(64.)).flex_none().text_color(ui.text_tertiary).child(key))
                         .child(div().flex_1().min_w_0().when(mono, |d| d.font_family("JetBrains Mono")).text_color(color).child(val))
                 };
-                let mut d = div().ml(px(38.)).mr(px(10.)).mb(px(6.)).flex().flex_col().gap(px(4.));
+                let mut d = div().ml(px(ui.z(38.))).mr(px(ui.z(10.))).mb(px(6.)).flex().flex_col().gap(px(4.));
                 if !f.line.is_empty() {
                     d = d.child(kv("Matched", f.line.clone(), true, ui.text_secondary));
                 }
@@ -1781,7 +1787,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             Scope::Project => "Nothing from this project's tabs yet.",
             Scope::All => "No session outputs yet.",
         };
-        list = list.child(div().p(px(if ui.prism { 10. } else { 14. })).text_size(px(12. * k)).text_color(ui.text_tertiary).child(hint));
+        list = list.child(div().p(px(if ui.prism { ui.z(10.) } else { 14. })).text_size(px(12. * k)).text_color(ui.text_tertiary).child(hint));
         if ui.prism && scope == Scope::Tab {
             list = list.children(session_section(ws, cx));
         }
@@ -1800,7 +1806,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .min_h_0()
                 .relative()
                 .child(list)
-                .child(crate::scroll_bar::overlay(&ws.outputs_scroll, &ws.outputs_bar, ui.text_tertiary)),
+                .child(crate::scroll_bar::overlay(&ws.outputs_scroll, &ws.outputs_bar, ui.text_tertiary, ui.prism)),
         )
         .child(edge(ws, cx))
         // An open menu closes on a click anywhere else in the panel.
@@ -1821,7 +1827,7 @@ impl Workspace {
     /// The panel's width: as dragged, or where the design starts it (0: never dragged).
     pub fn panel_w(&self) -> f32 {
         match (self.prism(), self.panel.width) {
-            (true, w) if w <= 0. => crate::prism::PANE_W,
+            (true, w) if w <= 0. => (crate::prism::PANE_W * self.config.interface.zoom()).round(),
             (_, w) => w.max(self.panel_min()),
         }
     }
@@ -2025,16 +2031,16 @@ enum Row<'a> {
 fn fold_row(ui: UiColors, k: f32, id: SharedString, text: String, open: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
-        .h(px(28.))
+        .h(px(ui.h(28.)))
         .flex_none()
-        .px(px(10.))
+        .px(px(ui.z(10.)))
         .rounded(ui.r(6.))
         .flex()
         .items_center()
-        .gap(px(if ui.prism { 10. } else { 12. }))
+        .gap(px(if ui.prism { ui.z(10.) } else { 12. }))
         .cursor_pointer()
         .hover(move |d| d.bg(ui.bg_hover))
-        .child(div().w(px(if ui.prism { 18. } else { 20. })).flex_none())
+        .child(div().w(px(if ui.prism { ui.z(18.) } else { 20. })).flex_none())
         .child(div().flex_1().text_size(px(12. * k)).text_color(ui.text_tertiary).child(text))
-        .child(crate::icons::caret(ui.text_tertiary, open))
+        .child(crate::icons::caret_in(ui, ui.text_tertiary, open))
 }

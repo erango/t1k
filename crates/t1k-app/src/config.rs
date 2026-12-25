@@ -437,11 +437,12 @@ impl InterfaceCfg {
     pub fn icon_size(&self, two_lines: bool) -> f32 {
         // Prism's rows are airier: a smaller tile in a lower row.
         if two_lines && self.prism() {
-            return match self.density.as_str() {
+            let size: f32 = match self.density.as_str() {
                 "compact" => 22.,
                 "spacious" => 32.,
                 _ => 26.,
             };
+            return (size * self.zoom()).round();
         }
         match (self.density.as_str(), two_lines) {
             ("compact", false) => 16.,
@@ -467,6 +468,21 @@ impl InterfaceCfg {
             "spacious" => 54.,
             _ => 46.,
         }
+    }
+
+    /// How much Prism's icons and gaps grow with the text. Smaller text keeps them as designed.
+    pub fn zoom(&self) -> f32 {
+        self.text_scale().max(1.)
+    }
+
+    /// How much Prism's rows and headings grow: with the text, and in step with the tab rows.
+    pub fn air(&self) -> f32 {
+        let density = match self.density.as_str() {
+            "compact" => 37. / 42.,
+            "spacious" => 50. / 42.,
+            _ => 1.,
+        };
+        density * self.zoom()
     }
 
     /// Scale for UI text, relative to the 13px design size.

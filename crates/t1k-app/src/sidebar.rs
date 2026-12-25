@@ -20,22 +20,27 @@ fn row_gap(ui: UiColors) -> f32 {
 }
 
 fn list_gap(ui: UiColors) -> f32 {
-    if ui.prism { 4. } else { 14. }
+    if ui.prism { ui.h(4.) } else { 14. }
 }
 
 /// A group heading's height.
 fn head_h(ui: UiColors) -> f32 {
-    if ui.prism { 30. } else { 26. }
+    if ui.prism { ui.h(30.) } else { 26. }
 }
 
 /// From the sidebar's edges to its rows.
 fn inset(ui: UiColors) -> f32 {
-    if ui.prism { 10. } else { INSET }
+    if ui.prism { ui.z(10.) } else { INSET }
 }
 
 /// From a row's edge to what's in it.
 fn pad(ui: UiColors) -> f32 {
-    if ui.prism { 8. } else { 10. }
+    if ui.prism { ui.z(8.) } else { 10. }
+}
+
+/// Where Needs You's text starts, inside its rows: Prism's follows its icon.
+fn needs_text_x(ui: UiColors) -> f32 {
+    if ui.prism { pad(ui) + ui.z(16.) + ui.z(9.) } else { 27. }
 }
 
 /// What "quiet" means, shown on hover of the quiet labels.
@@ -114,15 +119,15 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             div()
                 .h(px(head_h(ui)))
                 .mx(px(inset(ui)))
-                .pl(px(if ui.prism { 8. } else { 16. }))
+                .pl(px(if ui.prism { pad(ui) } else { 16. }))
                 .flex()
                 .items_center()
-                .gap(px(if ui.prism { 6. } else { 9. }))
+                .gap(px(if ui.prism { ui.z(6.) } else { 9. }))
                 .text_size(px(if ui.prism { 11. } else { 12. } * k))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui.text_secondary)
                 // In the group icon's slot, so "Pinned" lines up with the group names.
-                .child(div().when(!ui.prism, |d| d.w(px(ws.config.interface.icon_size(false)))).flex_none().flex().justify_center().child(crate::icons::pin(ui.text_tertiary, 12.)))
+                .child(div().when(!ui.prism, |d| d.w(px(ws.config.interface.icon_size(false)))).flex_none().flex().justify_center().child(crate::icons::pin(ui.text_tertiary, ui.z(12.))))
                 .child("Pinned"),
         ));
         block = block.children(gaps.take(None));
@@ -193,7 +198,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             if !recent.is_empty() {
                 let open = ws.recent_open.contains(&key);
                 let rk = key.clone();
-                group = group.child(crate::power::recent(ws, side, &key, 26. + row_gap(ui), row_gap(ui),
+                group = group.child(crate::power::recent(ws, side, &key, ui.h(26.) + row_gap(ui), row_gap(ui),
                     quiet_row(ui, k, title_x(ws), format!("recent-{}", key.display()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.recent_open.remove(&rk) {
@@ -203,14 +208,14 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         }))
                         .child(format!("Recently closed {}", recent.len()))
                         // The drawn caret (as on group headers): text glyphs sit off the line.
-                        .child(crate::icons::caret(ui.text_disabled, open)),
+                        .child(crate::icons::caret_in(ui, ui.text_disabled, open)),
                 ));
                 if open {
                     for r in recent {
                         let sid = r.session_id.clone();
                         group = group.child(crate::power::part(ws, side, &key, row_gap(ui),
                             quiet_row(ui, k, title_x(ws), format!("recent-{sid}"))
-                                .h(px(28.))
+                                .h(px(ui.h(28.)))
                                 .hover(move |d| d.bg(ui.sidebar_hover).text_color(ui.text_primary))
                                 .on_click(cx.listener(move |this, _, window, cx| this.reopen_recent(&sid, window, cx)))
                                 .child(div().flex_1().min_w_0().truncate().child(r.title.clone()))
@@ -229,11 +234,11 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         if hidden > 0 {
             list = list.child(
                 div()
-                    .h(px(30.))
+                    .h(px(ui.h(30.)))
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .pl(px(18.))
+                    .pl(px(ui.z(18.)))
                     .text_size(px(12. * k))
                     .text_color(ui.text_disabled)
                     .child(format!("{hidden} quiet {} hidden", if hidden == 1 { "tab" } else { "tabs" }))
@@ -254,8 +259,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let field = |id: &'static str| {
         div()
             .id(id)
-            .h(px(30.))
-            .rounded(ui.cap(7., 30.))
+            .h(px(ui.z(30.)))
+            .rounded(ui.cap(7., ui.z(30.)))
             .map(|d| if ui.prism { d.bg(ui.sidebar_hover) } else { d.bg(ui.bg_raised).border_1().border_color(ui.border) })
             .flex()
             .items_center()
@@ -296,7 +301,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .children(crate::restore::progress_bar(ws))
                 // Clear of the traffic lights: on a narrow sidebar the usage label shrinks first.
                 .pl(px(74.))
-                .pr(px(10.))
+                // Prism: the fold button's icon ends where the rows' own right end does.
+                .pr(px(if ui.prism { inset(ui) + pad(ui) } else { 10. }))
                 .gap(px(2.))
                 .on_mouse_down(MouseButton::Left, crate::prism::drag_window)
                 .children(crate::update_ui::pill(ws, cx))
@@ -347,26 +353,26 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .flex_none()
                 .flex()
                 .gap(px(6.))
-                .px(px(10.))
+                .px(px(ui.z(10.)))
                 // Canvas v3-x A: the field's top border sits on the title bar's hairline (y 43),
                 // so the two read as one line.
                 .mt(px(if ui.prism { 0. } else { -1. }))
-                .pb(px(10.))
+                .pb(px(ui.z(10.)))
                 .child(
                     field("find")
                         .flex_1()
-                        .px(px(10.))
-                        .gap(px(8.))
+                        .px(px(if ui.prism { ui.z(11.) } else { 10. }))
+                        .gap(px(ui.z(8.)))
                         .text_size(px(if ui.prism { 13. } else { 12.5 } * k))
                         .text_color(if ui.prism { ui.text_secondary } else { ui.text_tertiary })
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_overlay(crate::overlay::Overlay::Switcher { query: String::new(), selected: 0 }, window, cx)
                         }))
-                        .child(crate::icons::search(if ui.prism { ui.text_secondary } else { ui.text_tertiary }))
+                        .map(|d| if ui.prism { d.child(crate::round_icons::draw("search", ui.text_secondary, ui.z(14.))) } else { d.child(crate::icons::search(ui.text_tertiary)) })
                         .child(div().flex_1().child(if ui.prism { "Find" } else { "Find tab" }))
                         // Only while it's on: view options and its shortcut turn it on.
                         .when(ui.prism && filtering, |d| d.child(active_only(ws, cx)))
-                        .child(div().text_size(px(if ui.prism { 12. } else { 11. })).font_family(crate::prism::num_font(ui)).text_color(if ui.prism { ui.text_secondary } else { ui.text_disabled }).child("⌘P")),
+                        .child(div().text_size(px(if ui.prism { 12. * k } else { 11. })).font_family(crate::prism::num_font(ui)).text_color(if ui.prism { ui.text_secondary } else { ui.text_disabled }).child("⌘P")),
                 )
                 .when(!ui.prism, |d| d.child(active_only(ws, cx))),
         )
@@ -504,12 +510,12 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
         .flex_none()
         .mx(px(inset(ui)))
         // Label at x 24, lined up with the row icons.
-        .pl(px(if ui.prism { 8. } else { 16. }))
+        .pl(px(if ui.prism { pad(ui) } else { 16. }))
         .pr(px(pad(ui)))
         .rounded(ui.r(6.))
         .flex()
         .items_center()
-        .gap(px(if ui.prism { 6. } else { 9. }))
+        .gap(px(if ui.prism { ui.z(6.) } else { 9. }))
         .hover(move |d| d.bg(ui.sidebar_hover))
         .when(auto_folded, |d| d.tooltip(crate::tooltip::text(ui, QUIET_HELP)))
         .on_hover(cx.listener({
@@ -554,7 +560,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                 div()
                     .flex_none()
                     .ml(px(-5.))
-                    .text_size(px(12. * k))
+                    .text_size(px(if ui.prism { 11. } else { 12. } * k))
                     .text_color(if folded { ui.text_tertiary } else { ui.text_secondary })
                     .child(format!("({})", tabs.len())),
             )
@@ -600,7 +606,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                 d.child(agg)
             }
         })
-        .when(ui.prism, |d| d.child(crate::icons::caret(ui.text_tertiary, !folded)))
+        .when(ui.prism, |d| d.child(crate::icons::caret_in(ui, ui.text_tertiary, !folded)))
         // v3-f D: on hover, + (new tab in this project) and ⋯ (group menu).
         .child({
             let gid = SharedString::from(format!("gh-{}", key.display()));
@@ -762,7 +768,7 @@ fn view_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement 
 fn title_x(ws: &Workspace) -> f32 {
     let two = ws.config.sidebar.second_line != "none";
     let (icon, gap) = if ws.config.sidebar.app_icons {
-        (ws.config.interface.icon_size(two), if two && !ws.prism() { 11. } else if two { 10. } else { 9. })
+        (ws.config.interface.icon_size(two), if two && !ws.prism() { 11. } else if two { ws.ui.z(10.) } else { 9. })
     } else {
         (12., 9.)
     };
@@ -772,7 +778,7 @@ fn title_x(ws: &Workspace) -> f32 {
 fn quiet_row(ui: UiColors, k: f32, indent: f32, id: String) -> gpui::Stateful<Div> {
     div()
         .id(SharedString::from(id))
-        .h(px(26.))
+        .h(px(ui.h(26.)))
         .flex_none()
         .mt(px(row_gap(ui)))
         .ml(px(row_left(ui, false)))
@@ -814,13 +820,13 @@ fn icon_slot(ws: &Workspace, key: &std::path::Path, sticky: bool, cx: &mut Conte
         }));
     match icon {
         // Prism: small, at the rows' left edge, as part of the heading.
-        Some(i) if ui.prism => base.size(px(14.)).child(crate::custom_icon::mark(&i, ui, 14., 12.)),
+        Some(i) if ui.prism => base.size(px(ui.z(14.))).child(crate::custom_icon::mark(&i, ui, ui.z(14.), ui.z(12.))),
         Some(i) => base.size(px(size)).child(crate::custom_icon::mark(&i, ui, size.min(18.), size.min(18.) - 3.)),
         None => base
             .h(px(16.))
             .w(px(16. * t))
             // Cancel the header's gap while the slot is closed.
-            .mr(px(if ui.prism { -6. } else { -9. } * (1. - t)))
+            .mr(px(if ui.prism { -ui.z(6.) } else { -9. } * (1. - t)))
             .overflow_hidden()
             .opacity(t)
             .child(
@@ -874,6 +880,8 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
         Some(Status::Working) if !picking => tab.agent.as_ref().map(|a| elapsed(a.since)),
         _ => None,
     };
+    // Prism: while the row is pointed at, the × stands where its time is.
+    let under_close = ui.prism && ws.hover_row.as_deref() == Some(tab.id.as_str());
     // Watching: when it wakes ("in 4m"), else how long it has watched, then the dotted ring,
     // in the slot where working shows its spinner.
     let watching = tab.watching().filter(|_| !picking).map(|w| {
@@ -883,6 +891,7 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
             .flex()
             .items_center()
             .gap(px(5.))
+            .when(under_close, |d| d.invisible())
             .child(div().text_size(px(10.5 * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child(time))
             .child(div().size(px(13.)).flex_none().child(watch_ring(ui.text_tertiary, ws.started, 5.25)))
     });
@@ -922,7 +931,7 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
     let height = if two_lines { ws.config.interface.two_line_height() } else { ws.config.interface.row_height() } * k.max(1.);
     let icon_size = ws.config.interface.icon_size(two_lines);
     // What's at the row's right end: who asks and for how long, or a spinner and how long.
-    let time = |w: String| div().flex_none().text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child(w);
+    let time = |w: String| div().flex_none().when(under_close, |d| d.invisible()).text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child(w);
     let mut side = Some(vec![
         asker.map(|a| a.into_any_element()),
         waiting.map(|w| time(w).into_any_element()),
@@ -997,10 +1006,10 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
         .mt(px(row_gap(ui)))
         .ml(px(row_left))
         .pl(px(pad(ui)))
-        .pr(px(if ui.prism { 8. } else { 12. }))
+        .pr(px(if ui.prism { pad(ui) } else { 12. }))
         .flex()
         .items_center()
-        .gap(px(if two_lines && !ui.prism { 11. } else if two_lines { 10. } else { 9. }))
+        .gap(px(if two_lines && !ui.prism { 11. } else if two_lines { ui.z(10.) } else { 9. }))
         // v3: the program icon carries status in its corner (and spans both lines when there's
         // a second one); without icons, the glyph slot sits on the title line.
         // Not back yet after a quit: the icon waits at 55% (canvas v3-ab).
@@ -1070,12 +1079,12 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
                     )
                 }),
         )
-        // Prism: on the row's own middle, beside both lines. The × covers it while pointed at.
+        // Prism: on the row's own middle, beside both lines. The × takes the time's place (kept,
+        // but not drawn) while pointed at, so nothing moves.
         .when(ui.prism && !confirming, |d| {
             let fill = if selected { ui.sidebar_selected } else { ui.sidebar_hover };
-            let over = ws.hover_row.as_deref() == Some(tab.id.as_str());
             d.children(side.take().filter(|v| !v.is_empty()).map(|v| div().flex_none().flex().items_center().gap(px(8.)).children(v)))
-                .when(over, |d| {
+                .when(under_close, |d| {
                     d.child(
                         div().absolute().right(px(5.)).top_0().bottom_0().flex().items_center().child(div().rounded(ui.r(5.)).bg(fill).child(crate::close::close_button(ws, ix, row_group.clone(), cx))),
                     )
@@ -1894,11 +1903,11 @@ fn attention(ws: &Workspace, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         out.push(
             div()
                 .id(SharedString::from(format!("elsewhere-{}", o.id)))
-                .h(px(24.))
+                .h(px(ui.h(24.)))
                 .flex_none()
                 .mx(px(inset(ui)))
                 .mb(px(6.))
-                .pl(px(27.))
+                .pl(px(needs_text_x(ui)))
                 .pr(px(10.))
                 .rounded(ui.r(6.))
                 .flex()
@@ -1928,22 +1937,22 @@ fn overview_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement
     let on = matches!(ws.overlay, crate::overlay::Overlay::Overview { .. });
     div()
         .id("overview-row")
-        .h(px(30.))
+        .h(px(ui.h(30.)))
         .flex_none()
         .mx(px(inset(ui)))
-        .mb(px(6.))
-        .px(px(8.))
+        .mb(px(ui.z(6.)))
+        .px(px(pad(ui)))
         .rounded(px(10.))
         .flex()
         .items_center()
-        .gap(px(9.))
+        .gap(px(ui.z(9.)))
         .text_size(px(13. * k))
         .text_color(ui.text_primary)
         .when(on, |d| d.bg(ui.sidebar_selected).text_color(ui.accent).font_weight(FontWeight::SEMIBOLD))
         .hover(move |d| d.bg(if on { ui.sidebar_selected } else { ui.sidebar_hover }))
         .tooltip(crate::tooltip::text(ui, format!("Overview  {}", crate::keymap::display_for(&crate::actions::ToggleOverview, &ws.config.keys))))
         .on_click(cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(crate::actions::ToggleOverview), cx)))
-        .child(crate::icons::tiles(ui.accent))
+        .child(crate::icons::tiles(ui.accent, ui.z(16.)))
         .child("Overview")
 }
 
@@ -2084,17 +2093,17 @@ fn needs_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
             area = area.child(
                 div()
                     .id(SharedString::from(format!("needs-{}-{pane}", t.id)))
-                    .h(px(42. * k.max(1.)))
+                    .h(px(ui.h(42.)))
                     .flex_none()
                     .mx(px(inset(ui)))
-                    .px(px(8.))
+                    .px(px(pad(ui)))
                     .rounded(px(10.))
                     .flex()
                     .items_center()
-                    .gap(px(9.))
+                    .gap(px(ui.z(9.)))
                     .hover(move |d| d.bg(ui.sidebar_hover))
                     .on_click(cx.listener(move |this, _, window, cx| this.jump_to_pane(i, pane, window, cx)))
-                    .child(crate::icons::alert(tone, ui.bg_sidebar, error))
+                    .child(crate::icons::alert(tone, ui.bg_sidebar, error, ui.z(16.)))
                     .child(
                         div()
                             .flex_1()
@@ -2132,7 +2141,7 @@ fn needs_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
     }
     if n > 4 {
         area = area.child(
-            div().h(px(24.)).mx(px(inset(ui))).pl(px(27.)).flex().items_center().text_size(px(11.5 * k)).text_color(ui.text_tertiary).child(format!("+{} more · ⌘J walks them", n - 4)),
+            div().h(px(ui.h(24.))).mx(px(inset(ui))).pl(px(needs_text_x(ui))).flex().items_center().text_size(px(11.5 * k)).text_color(ui.text_tertiary).child(format!("+{} more · ⌘J walks them", n - 4)),
         );
     }
     Some(area.into_any_element())

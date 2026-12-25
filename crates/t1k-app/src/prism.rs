@@ -24,7 +24,7 @@ pub const CAPSULE_H: f32 = 36.;
 pub const CAPSULE_TOP: f32 = 10.;
 /// The sidebar's title row, inside its glass: its middle is the window buttons'.
 pub const HEAD_H: f32 = 48.;
-/// The right-hand pane: what it opens at, and its narrowest.
+/// The right-hand pane: what it opens at (with 13 pt text), and its narrowest.
 pub const PANE_W: f32 = 300.;
 pub const PANE_MIN: f32 = 280.;
 /// Where the rail starts: under the window buttons, which are wider than it is.
@@ -40,7 +40,11 @@ impl Workspace {
     /// The theme's interface colors, in the chosen design.
     pub(crate) fn ui_for(&self, t: &t1k_themes::Theme) -> UiColors {
         crate::round_icons::set(self.prism());
-        if self.prism() { t.prism_ui() } else { t.ui() }
+        if !self.prism() {
+            return t.ui();
+        }
+        let c = &self.config.interface;
+        UiColors { zoom: c.zoom(), air: c.air(), ..t.prism_ui() }
     }
 
     /// From the window's left edge to the sidebar's.
