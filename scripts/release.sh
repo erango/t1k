@@ -76,7 +76,7 @@ appcast, version, url, sig, channel, notes_path, notes_url = sys.argv[1:]
 notes = ""
 if os.path.exists(notes_path):
     items = [l.strip()[2:].strip() for l in open(notes_path) if l.strip().startswith("- ")]
-    notes = "<ul>" + "".join(f"<li>{html.escape(i)}</li>" for i in items) + "</ul>"
+    notes = "<ul>" + "".join(f"<li>{html.escape(i, quote=False)}</li>" for i in items) + "</ul>"
 item = f"""    <item>
       <title>T1K {version}</title>
       <pubDate>{email.utils.formatdate(localtime=True)}</pubDate>
