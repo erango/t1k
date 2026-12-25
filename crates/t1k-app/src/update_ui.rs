@@ -248,11 +248,30 @@ pub fn dialog(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .child(label)
     };
 
-    if !updater::available() {
+    // Every state can be left without choosing: the update stays as it was, as with Esc.
+    let dismiss = div()
+        .id("upd-x")
+        .absolute()
+        .top(px(12.))
+        .right(px(12.))
+        .size(px(24.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(ui.r(6.))
+        .cursor_pointer()
+        .hover(move |d| d.bg(ui.bg_control))
+        .tooltip(crate::tooltip::text(ui, "Close  esc"))
+        .on_click(cx.listener(|this, _, window, cx| this.close_update(window, cx)))
+        .child(crate::icons::close(ui.text_secondary));
+
+    if !updater::available() && !updater::faked() {
         return card(ws)
+            .relative()
             .child(heading(ws, "Updates work in the installed app".into(), Some(format!("You have {CURRENT}"))))
             .child(div().text_size(px(13.)).text_color(ui.text_secondary).child("This copy of T1K runs outside T1K.app, so it can't update itself. Build and install with scripts/bundle.sh --install."))
             .child(row().justify_end().child(close("Close", true)))
+            .child(dismiss)
             .into_any_element();
     }
 
@@ -345,7 +364,7 @@ pub fn dialog(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 })
         }
     };
-    body.into_any_element()
+    body.relative().child(dismiss).into_any_element()
 }
 
 /// "Report this…" on a failed update: a bug report that names the version and the reason.

@@ -5,6 +5,7 @@ mod history;
 mod daemon_start;
 mod tab_search;
 mod demo;
+mod design_note;
 mod watchdog;
 mod spin;
 mod import;

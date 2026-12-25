@@ -158,6 +158,9 @@ pub struct Session {
     /// The quick terminal's first-run hint was answered (canvas v3-ay).
     #[serde(default)]
     pub quick_hint_done: bool,
+    /// The "New design: Prism" card: 0 not answered, 1 trying Prism, 2 done.
+    #[serde(default)]
+    pub design_note: u8,
     /// The "Notifications are off" card (canvas v3-bc): snoozed until (unix secs), or never.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notif_card_snooze: Option<u64>,

@@ -45,3 +45,5 @@ HOME=$PWD/target/demo T1K_DEMO=1 T1K_DEBUG_OVERLAY=switcher T1K_DEBUG_QUERY=pay 
 The homepage's crops in `docs/site/shots/` are cut from these with ImageMagick; recut them after remaking the screenshots.
 
 The demo workspace is in [`crates/t1k-app/src/demo.rs`](../../crates/t1k-app/src/demo.rs).
+
+The pictures in the "New design: Prism" card (`resources/designs/`) come from `scripts/design_pictures.sh`.

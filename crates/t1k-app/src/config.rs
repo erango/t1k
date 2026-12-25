@@ -435,6 +435,14 @@ impl InterfaceCfg {
 
     /// Program icon size: follows the row, and spans both lines when there's a second line.
     pub fn icon_size(&self, two_lines: bool) -> f32 {
+        // Prism's rows are airier: a smaller tile in a lower row.
+        if two_lines && self.prism() {
+            return match self.density.as_str() {
+                "compact" => 22.,
+                "spacious" => 32.,
+                _ => 26.,
+            };
+        }
         match (self.density.as_str(), two_lines) {
             ("compact", false) => 16.,
             ("spacious", false) => 28.,
@@ -447,6 +455,13 @@ impl InterfaceCfg {
 
     /// Row height with an always-on second line (design DETAIL heights).
     pub fn two_line_height(&self) -> f32 {
+        if self.prism() {
+            return match self.density.as_str() {
+                "compact" => 37.,
+                "spacious" => 50.,
+                _ => 42.,
+            };
+        }
         match self.density.as_str() {
             "compact" => 40.,
             "spacious" => 54.,

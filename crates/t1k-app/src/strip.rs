@@ -42,7 +42,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let nudge = |family: &'static str, weight: FontWeight, size: f32| px(title_rise - rise(family, weight, size));
     let (n_state, n_time, n_step) = (nudge(UI_FONT, FontWeight::MEDIUM, 12.5), nudge(MONO, FontWeight::NORMAL, 11.), nudge(UI_FONT, FontWeight::NORMAL, 12.5));
     let (n_project, n_branch) = (nudge(UI_FONT, FontWeight::NORMAL, 12.), nudge(MONO, FontWeight::NORMAL, 11.5));
-    let mono = |s: String, c: gpui::Hsla| div().flex_none().text_size(px(11.)).font_family("JetBrains Mono").text_color(c).child(s);
+    let mono = |s: String, c: gpui::Hsla| div().flex_none().text_size(px(11.)).font_family(crate::prism::num_font(ui)).text_color(c).child(s);
 
     // State chip: same vocabulary as the sidebar, in words.
     let chip = agent.map(|a| {

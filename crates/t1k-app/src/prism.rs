@@ -55,19 +55,31 @@ impl Workspace {
         if self.prism() { gpui::point(px(22.), px(23.)) } else { gpui::point(px(12.), px(15.)) }
     }
 
+    /// Height of the title row inside the right-hand panel: in Prism its middle is the
+    /// toolbar's, past the panel's inset and rim.
+    pub fn panel_bar_h(&self) -> f32 {
+        if self.prism() { BAR_H - 2. * (INSET + 1.) } else { 44. }
+    }
+
     /// Height of the band at the top of the terminal side.
     pub fn bar_h(&self) -> f32 {
         if self.prism() { BAR_H } else { 44. }
     }
 }
 
+/// Times and counts beside interface text: the system font in Prism, as the canvas has them.
+pub fn num_font(ui: UiColors) -> &'static str {
+    if ui.prism { ".SystemUIFont" } else { "JetBrains Mono" }
+}
+
 /// Glass: the lifted surface, its rim and the shadow it casts on what's under it.
 pub fn glass(d: Div, ws: &Workspace) -> Div {
     let ui = ws.ui;
     d.bg(ws.side_bg()).border_1().border_color(ui.sidebar_edge).shadow(vec![gpui::BoxShadow {
+        // Small enough to end inside the toolbar's band: the terminal below would cut it off.
         color: gpui::black().opacity(if ws.theme.is_dark() { 0.28 } else { 0.1 }),
-        offset: gpui::point(px(0.), px(4.)),
-        blur_radius: px(16.),
+        offset: gpui::point(px(0.), px(1.)),
+        blur_radius: px(4.),
         spread_radius: px(0.),
     }])
 }
@@ -109,6 +121,25 @@ pub fn placeholder(ws: &Workspace) -> impl IntoElement {
         )
 }
 
+/// The right-hand panel's frame (outputs, context, PRs, the file viewer), `width` from the
+/// window's edge: in Prism it floats as the sidebar does.
+pub fn side_panel(d: Stateful<Div>, ws: &Workspace, width: f32) -> Stateful<Div> {
+    if ws.prism() {
+        // What scrolls ends above the round corners.
+        floating_glass(d, ws).w(px(width - INSET)).h_full().pb(px(6.))
+    } else {
+        d.w(px(width)).flex_none().h_full().bg(ws.ui.bg_panel.opacity(ws.config.window.alpha()))
+    }
+}
+
+/// Holds the floating right-hand panel off the window's edges, on the terminal's color.
+pub fn panel_place(ws: &Workspace, panel: gpui::AnyElement) -> gpui::AnyElement {
+    if !ws.prism() {
+        return panel;
+    }
+    div().flex_none().h_full().py(px(INSET)).pr(px(INSET)).when(ws.translucent(), |d| d.bg(ws.term_bg())).child(panel).into_any_element()
+}
+
 pub fn drag_window(ev: &gpui::MouseDownEvent, window: &mut gpui::Window, _: &mut gpui::App) {
     if ev.click_count == 2 {
         window.zoom_window();
@@ -119,23 +150,24 @@ pub fn drag_window(ev: &gpui::MouseDownEvent, window: &mut gpui::Window, _: &mut
 
 /// Puts the sidebar or the rail in its place.
 pub fn float(d: Stateful<Div>, ws: &Workspace, width: f32, rail: bool) -> Stateful<Div> {
-    let ui = ws.ui;
-    d.absolute()
+    floating_glass(d.absolute(), ws)
         .left(px(INSET))
         .top(px(if rail { RAIL_TOP } else { INSET }))
         .bottom(px(INSET))
         .w(px(width))
-        .rounded(px(RADIUS))
         .occlude()
-        .bg(ws.side_bg())
-        .border_1()
-        .border_color(ui.sidebar_edge)
-        .shadow(vec![gpui::BoxShadow {
-            color: gpui::black().opacity(if ws.theme.is_dark() { 0.28 } else { 0.1 }),
-            offset: gpui::point(px(0.), px(4.)),
-            blur_radius: px(20.),
-            spread_radius: px(0.),
-        }])
+}
+
+/// The sidebar's and the right-hand panel's surface.
+fn floating_glass(d: Stateful<Div>, ws: &Workspace) -> Stateful<Div> {
+    d.rounded(px(RADIUS)).bg(ws.side_bg()).border_1().border_color(ws.ui.sidebar_edge).shadow(vec![gpui::BoxShadow {
+        // The canvas's 0 8 28, lighter (GPUI's blur is CSS's halved): only 8 pt of it shows
+        // beside the window's edge, where a strong one reads as a grey frame.
+        color: gpui::black().opacity(if ws.theme.is_dark() { 0.28 } else { 0.07 }),
+        offset: gpui::point(px(0.), px(4.)),
+        blur_radius: px(12.),
+        spread_radius: px(0.),
+    }])
 }
 
 /// The toolbar's left end: past the window buttons when they aren't on the sidebar.
@@ -161,7 +193,7 @@ pub fn leading(ws: &Workspace, cx: &mut Context<Workspace>) -> Vec<Div> {
                     button("show-sidebar", ui)
                         .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx))
                         .tooltip(crate::tooltip::text(ui, format!("Show sidebar  {}", crate::keymap::display_for(&crate::actions::ToggleSidebar, &ws.config.keys))))
-                        .child(crate::icons::sidebar(ui.text_primary)),
+                        .child(crate::icons::window_split(ui.text_primary, 5.8)),
                 )
                 .when(needs > 0, |d| {
                     d.child(
@@ -208,7 +240,7 @@ pub fn trailing(ws: &Workspace, outputs: usize, fresh: bool, cx: &mut Context<Wo
             button("split", ui)
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::SplitRight), cx))
                 .tooltip(crate::tooltip::text(ui, format!("Split right  {}", crate::keymap::display_for(&crate::actions::SplitRight, keys))))
-                .child(crate::icons::split(ui.text_primary)),
+                .child(crate::icons::window_split(ui.text_primary, 8.3)),
         )
         .child(
             button("outputs-toggle", ui)

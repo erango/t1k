@@ -585,7 +585,7 @@ pub fn pane(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         return list.child(div().p(px(14.)).text_size(px(12.5)).text_color(ui.text_tertiary).child("Context appears after the first reply.")).into_any_element();
     };
     // The panel's inner width (its padding: 6 + 10 on each side).
-    let w = ws.panel.width() - 32.;
+    let w = ws.panel.width() - 32. - if ui.prism { crate::prism::INSET + 2. } else { 0. };
 
     // NOW
     let (mcp_def, sys_def): (Vec<&String>, Vec<&String>) = r.deferred.iter().partition(|n| n.starts_with("mcp__"));

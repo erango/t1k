@@ -199,6 +199,9 @@ Canvas: https://claude.ai/artifact/3obz6PAdnjKbcdphFTh4yF. Settings › Appearan
 
 - **Phosphor** (default): edge to edge, the selected tab joined to its terminal by an outline.
 - **Prism**: the sidebar floats 8 pt inside the window (radius 16) on lifted, solid "glass" with a rim and a shadow. The toolbar is a 60 pt band in the terminal's color with 34 pt capsules; the title sits over a line with status, project, branch and step. The selected row is a filled capsule, with no outline. Headings are in sentence case.
+- Prism's sidebar follows the canvas: 26 pt tiles in 42 pt rows (compact 22 / 37, spacious 32 / 50), 13 / 11 pt text, times in the system font, an Overview row under Find. Needs you gives each entry two lines (what it wants, then the tab), and group headings carry only the name, a small icon and the caret.
+- The right-hand panel (outputs, context, PRs, the file viewer) floats as the sidebar does. The canvas had it flush; beside the floating sidebar that read as unfinished.
+- "New design: Prism" (`design_note.rs`, boards 9-11): once, in Phosphor's sidebar, for people who used T1K before Prism. Its picture opens a larger view that swaps between the designs. Try Prism switches at once; "You're trying Prism" stays until Switch back or Keep Prism.
 - Agent output is never restyled or covered. Status colors mean the same in both.
 - Loud states in Prism show in the line under the title and as Open prompt; the bar itself isn't tinted.
 

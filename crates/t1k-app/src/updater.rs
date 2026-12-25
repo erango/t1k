@@ -85,6 +85,27 @@ pub fn waiting() -> bool {
     matches!(snapshot().phase, Phase::Available | Phase::Ready)
 }
 
+/// `T1K_DEBUG_UPDATE=available|downloading|ready`: a made-up update, to look at the dialog in
+/// a build without Sparkle.
+pub fn faked() -> bool {
+    matches!(std::env::var("T1K_DEBUG_UPDATE").as_deref(), Ok("available" | "downloading" | "ready"))
+}
+
+pub fn fake() {
+    let phase = match std::env::var("T1K_DEBUG_UPDATE").as_deref() {
+        Ok("available") => Phase::Available,
+        Ok("downloading") => Phase::Downloading { got: 6_200_000, total: 15_400_000 },
+        Ok("ready") => Phase::Ready,
+        _ => return,
+    };
+    change(|s| {
+        s.snap.phase = phase;
+        s.snap.version = Some("9.9.9".into());
+        s.snap.notes = vec!["A made-up change, to see how one line of notes looks".into(), "Another one".into()];
+        s.snap.notes_url = Some("https://github.com/erango/t1k/releases".into());
+    });
+}
+
 /// Turn an appcast description (HTML list, Markdown bullets or plain lines) into bullets.
 pub fn parse_notes(desc: &str) -> Vec<String> {
     let mut text = desc.replace("<li>", "\n- ").replace("<br>", "\n").replace("<br/>", "\n").replace("</p>", "\n");
@@ -99,7 +120,7 @@ pub fn parse_notes(desc: &str) -> Vec<String> {
             _ => {}
         }
     }
-    text = out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
+    text = out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'");
     text.lines()
         .map(|l| l.trim().trim_start_matches(['-', '*', '•']).trim().to_string())
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -570,6 +591,8 @@ mod tests {
     fn notes_from_html_and_markdown() {
         let html = "<h2>0.2.0</h2><ul><li>Codex shows live status</li><li>Settings &amp; search</li></ul>";
         assert_eq!(super::parse_notes(html), vec!["0.2.0", "Codex shows live status", "Settings & search"]);
+        // What Python's html.escape makes of an apostrophe.
+        assert_eq!(super::parse_notes("<ul><li>Today&#x27;s look</li></ul>"), vec!["Today's look"]);
         let md = "- One\n- Two\n\n# Heading\n";
         assert_eq!(super::parse_notes(md), vec!["One", "Two"]);
     }

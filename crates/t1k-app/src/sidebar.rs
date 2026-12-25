@@ -313,7 +313,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             ghost("hide-sidebar", ui)
                                 .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx))
                                 .tooltip(crate::tooltip::text(ui, tip))
-                                .child(crate::icons::sidebar(ui.text_secondary)),
+                                .child(crate::icons::window_split(ui.text_secondary, 5.8)),
                         )
                     } else if ui.prism {
                         d
@@ -346,7 +346,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         }))
                         .child(crate::icons::search(ui.text_tertiary))
                         .child(div().flex_1().child("Find tab"))
-                        .child(div().text_size(px(11.)).font_family("JetBrains Mono").text_color(ui.text_disabled).child("⌘P")),
+                        .child(div().text_size(px(11.)).font_family(crate::prism::num_font(ui)).text_color(ui.text_disabled).child("⌘P")),
                 )
                 // Active only (canvas v3-bh): pressed, it takes the field's raised fill and border.
                 .child({
@@ -368,6 +368,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .child(crate::icons::fewer_rows_at(if filtering && ui.prism { ui.accent } else if filtering { ui.text_primary } else { ui.text_tertiary }, 16.))
                 })
         )
+        .when(ui.prism, |d| d.child(overview_row(ws, cx)))
         .children(attention(ws, cx))
         // Peeking from the rail, the edge isn't draggable (the rail's is).
         .when(!ws.peek, |d| d.child(crate::rail::edge(ws, cx)))
@@ -399,7 +400,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             d.children(crate::close::toast(ws, cx)).children(crate::import_ui::notice(ws, cx)).children(crate::import_ui::offer(ws, cx)).children(crate::match_ui::offer(ws, cx)).children({
                 // Missing notifications come first (canvas v3-bc); the quick-terminal hint waits.
                 let card = crate::access_ui::card(ws, cx);
-                if card.is_some() { card } else { crate::quick::offer(ws, cx) }
+                card.or_else(|| crate::design_note::card(ws, cx)).or_else(|| crate::quick::offer(ws, cx))
             })
         })
         // While a tab is dragged: a place at the bottom to drop it out of its group, back into
@@ -540,7 +541,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12. * k))
+                .text_size(px(if ui.prism { 11.5 } else { 12. } * k))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if folded || ui.prism { ui.text_secondary } else { ui.text_primary })
                 .child(label),
@@ -558,7 +559,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
         })
         .when(renamed, |d| {
             // Renamed groups keep the real folder name visible.
-            d.child(div().flex_none().text_size(px(10. * k)).font_family("JetBrains Mono").text_color(ui.text_disabled).child(folder.clone()))
+            d.child(div().flex_none().text_size(px(10. * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_disabled).child(folder.clone()))
         })
         // A dim disclosure caret after the name (as in Claude desktop): ▾ open, ▸ folded.
         // Prism puts it at the right end.
@@ -579,12 +580,15 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                         .when(!loud.is_empty(), |d| d.child(div().text_color(ui.status_needs).child(loud.clone())))
                         .when(!quiet.is_empty(), |d| d.child(div().text_color(ui.text_tertiary).child(quiet.clone()))),
                 )
+            } else if ui.prism {
+                // The rows below carry their own marks, and Needs you lists the loud ones.
+                d
             } else {
                 let mut agg = div().flex_none().flex().items_center().gap(px(9.));
                 for (glyph, n) in tally.loud_glyphs(ui) {
                     agg = agg.child(
                         div().flex().items_center().gap(px(4.)).child(glyph).child(
-                            div().text_size(px(11. * k)).font_family("JetBrains Mono").text_color(ui.text_quiet).child(n.to_string()),
+                            div().text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_quiet).child(n.to_string()),
                         ),
                     );
                 }
@@ -710,7 +714,7 @@ fn ghost(id: &'static str, ui: UiColors) -> gpui::Stateful<Div> {
 fn title_x(ws: &Workspace) -> f32 {
     let two = ws.config.sidebar.second_line != "none";
     let (icon, gap) = if ws.config.sidebar.app_icons {
-        (ws.config.interface.icon_size(two), if two { 11. } else { 9. })
+        (ws.config.interface.icon_size(two), if two && !ws.prism() { 11. } else if two { 10. } else { 9. })
     } else {
         (12., 9.)
     };
@@ -761,6 +765,8 @@ fn icon_slot(ws: &Workspace, key: &std::path::Path, sticky: bool, cx: &mut Conte
             this.open_icon_picker(crate::group_icons::IconFor::Group(k.clone()), ev.position(), window, cx);
         }));
     match icon {
+        // Prism: small, at the rows' left edge, as part of the heading.
+        Some(i) if ui.prism => base.size(px(16.)).mr(px(-3.)).child(crate::custom_icon::mark(&i, ui, 15., 12.5)),
         Some(i) => base.size(px(size)).child(crate::custom_icon::mark(&i, ui, size.min(18.), size.min(18.) - 3.)),
         None => base
             .h(px(16.))
@@ -828,7 +834,7 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
             .flex()
             .items_center()
             .gap(px(5.))
-            .child(div().text_size(px(10.5 * k)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child(time))
+            .child(div().text_size(px(10.5 * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child(time))
             .child(div().size(px(13.)).flex_none().child(watch_ring(ui.text_tertiary, ws.started, 5.25)))
     });
     let unseen = tab.unread || tab.reminder_due;
@@ -848,7 +854,7 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
         .flex_1()
         .min_w_0()
         .truncate()
-        .text_size(px(if alt { 12. } else if ws.config.sidebar.second_line != "none" { 13.5 } else { 13. } * k))
+        .text_size(px(if alt { 12. } else if ws.config.sidebar.second_line != "none" && !ui.prism { 13.5 } else { 13. } * k))
         .when(!alt && (selected || unseen), |d| d.font_weight(FontWeight::SEMIBOLD))
         .text_color(title_color(tab, selected, alt, ui))
         .child(if alt { tab.subtitle() } else { tab.title_as(&ws.config.sidebar.title) });
@@ -924,7 +930,7 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
         .pr(px(12.))
         .flex()
         .items_center()
-        .gap(px(if two_lines { 11. } else { 9. }))
+        .gap(px(if two_lines && !ui.prism { 11. } else if two_lines { 10. } else { 9. }))
         // v3: the program icon carries status in its corner (and spans both lines when there's
         // a second one); without icons, the glyph slot sits on the title line.
         // Not back yet after a quit: the icon waits at 55% (canvas v3-ab).
@@ -979,7 +985,7 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
                         .children(crate::broadcast::row_mark(ws, &tab.id, k))
                         .children(asker)
                         .children(waiting.map(|w| {
-                            div().flex_none().text_size(px(11. * k)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child(w)
+                            div().flex_none().text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child(w)
                         }))
                         // Design v3-q d: working tabs show a 12 px spinner and how long they've
                         // been at it, in the slot where needs-you shows its wait.
@@ -990,7 +996,7 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
                                 .items_center()
                                 .gap(px(5.))
                                 .child(div().size(px(12.)).flex_none().child(spinner_sized(ui.status_working, ws.started, 4.75)))
-                                .child(div().text_size(px(11. * k)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child(w))
+                                .child(div().text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child(w))
                         }))
                         .children(watching)
                         // Design v3-r a′: × after the right end, on hover.
@@ -1007,8 +1013,8 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
                             .items_center()
                             .gap(px(5.))
                             // Clearly below the title: two points smaller and a tier dimmer.
-                            .text_size(px(11.5 * k))
-                            .text_color(if selected { ui.text_quiet } else { ui.text_tertiary })
+                            .text_size(px(if ui.prism { 11. } else { 11.5 } * k))
+                            .text_color(if selected || ui.prism { ui.text_quiet } else { ui.text_tertiary })
                             .children(ask_icon.map(|p| crate::app_icon::program_badge(p.as_deref(), ui, 11.)))
                             .child(div().min_w_0().truncate().child(second.unwrap_or_default())),
                     )
@@ -1848,6 +1854,32 @@ fn attention(ws: &Workspace, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
     out
 }
 
+/// Prism: the overview, as the sidebar's first place to go.
+fn overview_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let ui = ws.ui;
+    let k = ws.config.interface.text_scale();
+    let on = matches!(ws.overlay, crate::overlay::Overlay::Overview { .. });
+    div()
+        .id("overview-row")
+        .h(px(30.))
+        .flex_none()
+        .mx(px(INSET))
+        .mb(px(8.))
+        .px(px(10.))
+        .rounded(px(9.))
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .text_size(px(13. * k))
+        .text_color(ui.text_primary)
+        .when(on, |d| d.bg(ui.sidebar_selected).text_color(ui.accent).font_weight(FontWeight::SEMIBOLD))
+        .hover(move |d| d.bg(if on { ui.sidebar_selected } else { ui.sidebar_hover }))
+        .tooltip(crate::tooltip::text(ui, format!("Overview  {}", crate::keymap::display_for(&crate::actions::ToggleOverview, &ws.config.keys))))
+        .on_click(cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(crate::actions::ToggleOverview), cx)))
+        .child(crate::icons::tiles(ui.accent))
+        .child("Overview")
+}
+
 fn connect_banner(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let k = ws.config.interface.text_scale();
     let ui = ws.ui;
@@ -1931,16 +1963,21 @@ fn needs_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
     area = area.child(
         header()
             .on_click(cx.listener(|this, _, window, cx| this.jump_next_needs(window, cx)))
-            .child(
+            .when(ui.prism, |d| {
+                d.tooltip(crate::tooltip::text(ui, "Next tab that needs you  ⌘J"))
+                    .child(div().flex_1().text_size(px(11.5 * k)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_secondary).child("Needs you"))
+                    .child(div().text_size(px(11.5 * k)).font_weight(FontWeight::SEMIBOLD).text_color(ui.status_needs).child(n.to_string()))
+            })
+            .when(!ui.prism, |d| d.child(
                 div().w(px(11.)).flex().justify_center().child(
                     div().size(px(13.)).flex().items_center().justify_center().rounded_full().bg(ui.status_needs.opacity(0.2))
                         .child(div().size(px(7.)).rounded_full().bg(ui.status_needs)),
                 ),
             )
             .child(div().text_size(px(12. * k)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child("Needs you"))
-            .child(div().text_size(px(11. * k)).font_family("JetBrains Mono").font_weight(FontWeight::SEMIBOLD).text_color(ui.status_needs).child(format!("{n}")))
+            .child(div().text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).font_weight(FontWeight::SEMIBOLD).text_color(ui.status_needs).child(format!("{n}")))
             .child(div().flex_1())
-            .child(div().text_size(px(11. * k)).font_family("JetBrains Mono").text_color(ui.text_tertiary).child("⌘J")),
+            .child(div().text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).text_color(ui.text_tertiary).child("⌘J"))),
     );
     for &(i, pane) in queue.iter().take(4) {
         let t = &ws.tabs[i];
@@ -1952,7 +1989,7 @@ fn needs_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
         };
         // A trigger asking here (canvas v3-az): its name, and the seconds left.
         let ask = ws.trig.asks.iter().find(|a| a.tab == t.id && helper.is_none()).filter(|_| !matches!(status, Some(Status::NeedsInput { .. }) | Some(Status::Error { .. })));
-let age = match status {
+        let age = match status {
             Some(Status::NeedsInput { .. }) | Some(Status::Error { .. }) => since.map(elapsed).unwrap_or_default(),
             _ => ask.map(|_| crate::triggers::ask_left(ws, &t.id).unwrap_or_default()).unwrap_or_else(|| "due".into()),
         };
@@ -1967,6 +2004,45 @@ let age = match status {
                 .child(crate::split::pane_mark(&t.panes.layout, h.id, ui.text_secondary))
                 .child(div().text_size(px(10.5 * k)).text_color(ui.text_tertiary).child(format!("pane {}", crate::split::pane_number(t, h.id))))
         });
+        let why = match ask {
+            Some(a) => a.name.clone(),
+            // Prism has a line for it: what went wrong, not only that something did.
+            None => match status {
+                Some(Status::Error { message }) if ui.prism && !message.trim().is_empty() => message.trim().to_string(),
+                _ => reason_for(status, t.reminder_due && helper.is_none()),
+            },
+        };
+        if ui.prism {
+            // What it wants, then which tab: two lines, so neither is cut to fit the other.
+            area = area.child(
+                div()
+                    .id(SharedString::from(format!("needs-{}-{pane}", t.id)))
+                    .h(px(42. * k.max(1.)))
+                    .flex_none()
+                    .mx(px(INSET))
+                    .px(px(10.))
+                    .rounded(px(9.))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .hover(move |d| d.bg(ui.sidebar_hover))
+                    .on_click(cx.listener(move |this, _, window, cx| this.jump_to_pane(i, pane, window, cx)))
+                    .child(crate::icons::alert(tone, ui.bg_sidebar, error))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .line_height(gpui::relative(1.25))
+                            .child(div().truncate().text_size(px(13. * k)).font_weight(FontWeight::MEDIUM).text_color(ui.text_primary).child(why))
+                            .child(div().truncate().text_size(px(11. * k)).text_color(ui.text_quiet).child(t.title())),
+                    )
+                    .children(mark)
+                    .child(div().flex_none().text_size(px(11. * k)).text_color(ui.text_quiet).child(age)),
+            );
+            continue;
+        }
         area = area.child(
             div()
                 .id(SharedString::from(format!("needs-{}-{pane}", t.id)))
@@ -1982,12 +2058,9 @@ let age = match status {
                 .hover(move |d| d.bg(ui.sidebar_hover))
                 .on_click(cx.listener(move |this, _, window, cx| this.jump_to_pane(i, pane, window, cx)))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.5 * k)).text_color(ui.text_primary).child(t.title()))
-                .child(div().flex_none().text_size(px(11. * k)).text_color(tone).child(match ask {
-                    Some(a) => a.name.clone(),
-                    None => reason_for(status, t.reminder_due && helper.is_none()),
-                }))
+                .child(div().flex_none().text_size(px(11. * k)).text_color(tone).child(why))
                 .children(mark)
-                .child(div().w(px(28.)).flex_none().flex().justify_end().text_size(px(11. * k)).font_family("JetBrains Mono").text_color(tone).child(age)),
+                .child(div().w(px(28.)).flex_none().flex().justify_end().text_size(px(11. * k)).font_family(crate::prism::num_font(ui)).text_color(tone).child(age)),
         );
     }
     if n > 4 {

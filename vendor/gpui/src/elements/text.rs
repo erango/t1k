@@ -373,6 +373,9 @@ impl TextLayout {
                 if let Some(text_layout) = element_state.0.borrow().as_ref()
                     && text_layout.size.is_some()
                     && (wrap_width.is_none() || wrap_width == text_layout.wrap_width)
+                    // T1K patch: measured once at its full width, text to be cut short with an
+                    // ellipsis kept that layout and was clipped mid-letter instead.
+                    && truncate_width.is_none_or(|w| text_layout.size.unwrap().width <= w + crate::px(1.))
                 {
                     return text_layout.size.unwrap();
                 }

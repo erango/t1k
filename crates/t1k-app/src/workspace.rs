@@ -748,6 +748,7 @@ impl Workspace {
         if !demo {
             crate::updater::start(&this.config.updates);
         }
+        crate::updater::fake();
         crate::secure_input::apply(this.config.terminal.secure_input, window.is_window_active());
         crate::sound::set_theme(&this.config.notify.sound);
         // Remember where the window is; saved with the session (debounced through `poll`).
@@ -801,6 +802,7 @@ impl Workspace {
         this.window_frame = Some(frame_of(window));
         // First launch ever: no saved session and never welcomed.
         let first_launch = !saved.welcomed && saved.tabs.is_empty();
+        crate::design_note::load(saved.design_note, first_launch, this.prism());
         // A tab whose folder is gone still comes back (in the home folder), marked, rather than
         // silently disappearing.
         let restore: Vec<SavedTab> = saved.tabs;
@@ -1279,6 +1281,7 @@ impl Workspace {
             let o = match which.as_str() {
                 "palette" => Some(Overlay::Palette { query: std::env::var("T1K_DEBUG_QUERY").unwrap_or_default(), selected: 0 }),
                 "about" => Some(Overlay::About),
+                "compare-designs" => Some(Overlay::CompareDesigns { prism: true }),
                 "welcome" => Some(Overlay::Welcome),
                 "more" => Some(Overlay::MoreMenu { at: gpui::point(px(480.), px(44.)) }),
                 "sidebarview" => Some(Overlay::SidebarView { at: gpui::point(px(90.), px(44.)) }),
@@ -3124,6 +3127,7 @@ impl Workspace {
             import_last: self.import_last,
             match_offered: self.match_hidden,
             quick_hint_done: self.quick_hint_done,
+            design_note: crate::design_note::saved(),
             notif_card_snooze: self.access.snooze,
             notif_card_never: self.access.never,
             setup_step: self.setup.progress,
@@ -3257,6 +3261,8 @@ impl Workspace {
     }
 
     fn set_inactive(&mut self, inactive: bool, cx: &mut Context<Self>) {
+        // Debug aid: a background window that looks as it does in front, for pictures.
+        let inactive = inactive && std::env::var_os("T1K_DEBUG_ACTIVE").is_none();
         // Back from System Settings, maybe: read the permissions again.
         if !inactive {
             crate::permissions::refresh();
@@ -3411,6 +3417,7 @@ impl Workspace {
     pub(crate) fn set_design(&mut self, design: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         self.config.interface.design = design.into();
         config::set(&["interface", "design"], design);
+        crate::design_note::chosen();
         self.apply_theme(window, cx);
     }
 
@@ -3805,7 +3812,8 @@ impl Render for Workspace {
         let panel = match &self.viewer {
             Some(v) => Some(crate::viewer::render(self, v, cx)),
             None => self.panel.open.then(|| crate::outputs_panel::render(self, cx)),
-        };
+        }
+        .map(|p| crate::prism::panel_place(self, p));
         let root = root
             .on_drag_move::<crate::outputs_panel::PanelEdgeDrag>(cx.listener(|this, ev: &gpui::DragMoveEvent<crate::outputs_panel::PanelEdgeDrag>, window, cx| {
                 this.panel_drag_move(ev.event.position.x, window, cx)

@@ -741,7 +741,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     };
     let filtering = ws.panel.filter.is_some();
     let header = div()
-        .h(px(ws.bar_h()))
+        .h(px(ws.panel_bar_h()))
         .flex_none()
         .pl(px(8.))
         .pr(px(10.))
@@ -781,13 +781,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         return div()
             .id("outputs-panel")
             .relative()
-            .w(px(ws.panel.width()))
-            .flex_none()
-            .h_full()
+            .map(|d| crate::prism::side_panel(d, ws, ws.panel.width()))
             .flex()
             .flex_col()
-            .bg(ui.bg_panel.opacity(ws.config.window.alpha()))
-            .when(ui.prism, |d| d.border_l_1().border_color(ui.border))
             .child(header)
             .child(div().flex_1().min_h_0().relative().child(crate::context_ui::pane(ws, cx)))
             .child(edge(ws, cx))
@@ -798,13 +794,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         return div()
             .id("outputs-panel")
             .relative()
-            .w(px(ws.panel.width()))
-            .flex_none()
-            .h_full()
+            .map(|d| crate::prism::side_panel(d, ws, ws.panel.width()))
             .flex()
             .flex_col()
-            .bg(ui.bg_panel.opacity(ws.config.window.alpha()))
-            .when(ui.prism, |d| d.border_l_1().border_color(ui.border))
             .child(crate::pr_list::render(ws, l, &all, cx))
             .child(edge(ws, cx))
             .into_any_element();
@@ -833,7 +825,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         let mut m = div()
             .id("outputs-menu")
             .absolute()
-            .top(px(ws.bar_h() - 4.))
+            .top(px(ws.panel_bar_h() - 4.))
             .right(px(10.))
             .w(px(220.))
             .p(px(5.))
@@ -1446,8 +1438,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             .child(div().min_w_0().truncate().text_color(if failed { ui.status_error } else { ui.text_tertiary }).child(format!("\u{b7} {}", f.what))),
                     )
                     // How long ago; the clock time while hovered.
-                    .child(div().flex_none().font_family("JetBrains Mono").text_size(px(10.5 * k)).text_color(ui.text_tertiary).group_hover(group.clone(), |d| d.invisible()).child(age(f.at)))
-                    .child(div().absolute().right(px(28.)).invisible().group_hover(group.clone(), |d| d.visible()).font_family("JetBrains Mono").text_size(px(10.5 * k)).text_color(ui.text_secondary).child(clock(f.at)))
+                    .child(div().flex_none().font_family(crate::prism::num_font(ui)).text_size(px(10.5 * k)).text_color(ui.text_tertiary).group_hover(group.clone(), |d| d.invisible()).child(age(f.at)))
+                    .child(div().absolute().right(px(28.)).invisible().group_hover(group.clone(), |d| d.visible()).font_family(crate::prism::num_font(ui)).text_size(px(10.5 * k)).text_color(ui.text_secondary).child(clock(f.at)))
                     .child(div().flex_none().text_size(px(11.)).text_color(ui.text_tertiary).child(if open { "⌄" } else { "›" })),
             );
             if open {
@@ -1535,13 +1527,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     div()
         .id("outputs-panel")
         .relative()
-        .w(px(ws.panel.width()))
-        .flex_none()
-        .h_full()
+        .map(|d| crate::prism::side_panel(d, ws, ws.panel.width()))
         .flex()
         .flex_col()
-        .bg(ui.bg_panel.opacity(ws.config.window.alpha()))
-            .when(ui.prism, |d| d.border_l_1().border_color(ui.border))
         .child(header)
         .child(
             div()

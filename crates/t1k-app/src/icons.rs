@@ -128,17 +128,50 @@ pub fn sidebar(color: Hsla) -> impl IntoElement {
         }, color)
 }
 
-/// A window split in two: panes side by side.
-pub fn split(color: Hsla) -> impl IntoElement {
-    icon_at(16., |pt, p| {
-            p.move_to(pt(2., 3.));
-            p.line_to(pt(12., 3.));
-            p.line_to(pt(12., 11.));
-            p.line_to(pt(2., 11.));
+/// Prism's window icons: a softly rounded window with a divider at `x` (sidebar, split).
+pub fn window_split(color: Hsla, x: f32) -> impl IntoElement {
+    div()
+        .relative()
+        .flex_none()
+        .w(px(18.))
+        .h(px(14.))
+        .rounded(px(3.5))
+        .border(px(1.4))
+        .border_color(color)
+        .child(div().absolute().left(px(x - 1.4)).top_0().bottom_0().w(px(1.4)).bg(color))
+}
+
+/// Four tiles: the overview.
+pub fn tiles(color: Hsla) -> impl IntoElement {
+    let pair = move || div().flex().justify_between().children([0, 1].map(|_| div().size(px(6.5)).rounded(px(2.)).border(px(1.4)).border_color(color)));
+    div().flex_none().size(px(15.)).flex().flex_col().justify_between().child(pair()).child(pair())
+}
+
+/// Needs you, in Prism: a filled disc (a triangle for an error) with a cut-out "!".
+pub fn alert(color: Hsla, on: Hsla, error: bool) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |b, _, window, _| {
+        let at = |x: f32, y: f32| b.origin + point(px(x), px(y));
+        if error {
+            let mut p = PathBuilder::fill();
+            p.move_to(at(8., 0.9));
+            p.line_to(at(15.6, 14.6));
+            p.line_to(at(0.4, 14.6));
             p.close();
-            p.move_to(pt(7., 3.));
-            p.line_to(pt(7., 11.));
-        }, color)
+            if let Ok(path) = p.build() {
+                window.paint_path(path, color);
+            }
+        } else {
+            window.paint_quad(gpui::fill(gpui::Bounds::new(at(0.8, 0.8), gpui::size(px(14.4), px(14.4))), color).corner_radii(px(7.2)));
+        }
+        let y = if error { 1.4 } else { 0. };
+        let mut mark = |top: f32, h: f32| {
+            window.paint_quad(gpui::fill(gpui::Bounds::new(at(7.2, top + y), gpui::size(px(1.6), px(h))), on).corner_radii(px(0.8)));
+        };
+        mark(4.2, 4.8);
+        mark(10.3, 1.6);
+    })
+    .size(px(16.))
+    .flex_none()
 }
 
 /// Two right chevrons: fold a right-hand panel away.

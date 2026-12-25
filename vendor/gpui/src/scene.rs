@@ -237,8 +237,13 @@ impl Scene {
         if let Some(warp) = self.warp {
             warp.apply(&mut primitive);
         }
-        let clipped_bounds = primitive
-            .bounds()
+        // T1K patch: a shadow reaches past its box by three times its blur (as the shader draws it).
+        // Ordered by the box alone, anything drawn earlier right beside it covered the shadow.
+        let extent = match &primitive {
+            Primitive::Shadow(s) => s.bounds.dilate(ScaledPixels(s.blur_radius.0 * 3.)),
+            p => *p.bounds(),
+        };
+        let clipped_bounds = extent
             .intersect(&primitive.content_mask().bounds);
 
         if clipped_bounds.is_empty() {

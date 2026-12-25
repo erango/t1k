@@ -147,7 +147,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
     let checked = ws.panel.checked(&mut shown.iter().map(|x| x.1.target.as_str()));
 
     let header = div()
-        .h(px(ws.bar_h()))
+        .h(px(ws.panel_bar_h()))
         .flex_none()
         .pl(px(8.))
         .pr(px(14.))

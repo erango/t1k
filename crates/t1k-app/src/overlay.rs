@@ -24,6 +24,8 @@ pub enum Overlay {
     Usage { at: Point<Pixels> },
     /// The context popover, from the strip's context meter (canvas v3-au).
     Context { at: Point<Pixels> },
+    /// Phosphor and Prism side by side, from the "New design" card (which picture shows).
+    CompareDesigns { prism: bool },
     /// T1K menu ▸ About T1K.
     About,
     /// First launch.
@@ -501,6 +503,7 @@ impl Workspace {
             o @ Overlay::SidebarView { .. } => (ev.keystroke.key != "escape").then_some(o),
             o @ (Overlay::Usage { .. } | Overlay::Context { .. }) => (ev.keystroke.key != "escape").then_some(o),
             o @ Overlay::MoreMenu { .. } => (ev.keystroke.key != "escape").then_some(o),
+            Overlay::CompareDesigns { prism } => self.compare_designs_key(prism, &ev.keystroke.key.clone(), window, cx),
             Overlay::About => (!matches!(ev.keystroke.key.as_str(), "escape" | "enter")).then_some(Overlay::About),
             Overlay::Welcome => (!matches!(ev.keystroke.key.as_str(), "escape" | "enter")).then_some(Overlay::Welcome),
             Overlay::Import { selected } => self.import_key(selected, ev, window, cx),
@@ -1115,6 +1118,10 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
             };
             let panel = switcher_panel(ws, query, head, searching, rows, empty, footer, cx);
             Some(scrim(ws, true, cx).bg(gpui::black().opacity(0.25)).flex().justify_center().items_start().child(panel).into_any_element())
+        }
+        Overlay::CompareDesigns { prism } => {
+            let c = crate::design_note::compare(ws, *prism, window, cx);
+            Some(scrim(ws, true, cx).bg(gpui::black().opacity(0.5)).flex().justify_center().items_center().child(c).into_any_element())
         }
         Overlay::About => {
             let c = crate::brand::about(ws, cx);

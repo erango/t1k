@@ -51,6 +51,7 @@ Debug environment variables (all read at launch):
 | Variable | Effect |
 |---|---|
 | `T1K_DEBUG_OVERLAY=palette\|switcher\|overview\|settings\|settings-interface\|settings-search\|settings-keys\|themes\|remind\|icons\|icons-search\|icons-apps\|icons-image\|menu\|groupmenu\|termmenu\|sidebarview\|more\|card\|about\|welcome\|settings-advanced\|update\|update-background\|quit` | Opens that surface (`update` also starts a check) |
+| `T1K_DEBUG_UPDATE=available\|downloading\|ready` | A made-up update in that state, without Sparkle (with `T1K_DEBUG_OVERLAY=update`) |
 | `T1K_DEBUG_UPDATE=install` | Presses Restart now as soon as an update is ready (with `T1K_DEBUG_OVERLAY=update-background`) |
 | `T1K_DEBUG_CRASH=error\|panic` | Sends a test error report / crashes on purpose (needs a DSN) |
 | `T1K_DEBUG_AGENT=working\|needs\|error\|done\|watching\|watching-agents\|helper` | Fakes an agent session on the active tab (`watching`: canvas v3-ax, with background agents, a monitor and a wake-up in 4 minutes; `watching-agents`: only background agents, so no countdown; `helper`: an untitled Codex turn that just finished, for the helper) |
@@ -88,6 +89,8 @@ Debug environment variables (all read at launch):
 | `T1K_DEBUG_QUERY=<text>` | Types that into ⌘P / ⌘⇧P (with `T1K_DEBUG_OVERLAY=switcher\|palette\|settings-search`) |
 | `T1K_DEBUG_OVERLAY=switcher-closed` | ⌘P on its Closed chip (tab history, canvas v3-bi). History lives in `history/cards.jsonl` (one card per line) and `history/<id>.gz` under the support folder; write made-up cards there in a test HOME. `T1K_DEBUG_REOPEN=<card id>` reopens one at launch |
 | `T1K_DEBUG_CLOSE=<title>[\|<title>…][,undo][,at:<ms>]` | 2.5 s after launch closes the tabs whose titles start that way (`group:<title>`: that tab's group), and with `undo` brings them back 1.5 s later. `at` stops the animation at that moment, for screenshots |
+| `T1K_DEBUG_PRISM_NOTE=offer\|trying` | The "New design: Prism" card (with `T1K_DESIGN=phosphor`) / the "You're trying Prism" card (with `prism`); `T1K_DEBUG_OVERLAY=compare-designs` opens the larger view. Its pictures are `resources/designs/` (`docs/screenshots/README.md`) |
+| `T1K_DEBUG_ACTIVE=1` | With `T1K_DEBUG_BACKGROUND`: draws the window as if it were in front |
 | `T1K_DESIGN=phosphor\|prism` | Overrides `interface.design` (the demo reads no config.toml) |
 | `T1K_DEBUG_SHOT=<file.png>[,<seconds>]` | Saves the window's own drawing (default 3 s after launch) and quits. Works with the screen locked. Doesn't include the traffic lights or Core Animation layers (spinners); the log says where the close button is |
 | `T1K_DEBUG_BACKGROUND=1` | Opens the window without taking focus, so screenshots don't steal your typing; capture it by window id (`screencapture -l <id>`) |

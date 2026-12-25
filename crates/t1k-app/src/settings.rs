@@ -283,7 +283,7 @@ fn theme_tiles(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 div()
                     .relative()
                     .child(theme_preview(t))
-                    .when(now, |d| d.child(div().absolute().top(px(-3.5)).left(px(-3.5)).right(px(-3.5)).bottom(px(-3.5)).rounded(ui.r(10.5)).border(px(1.5)).border_color(ui.accent))),
+                    .when(now, |d| d.child(div().absolute().top(px(-3.5)).left(px(-3.5)).right(px(-3.5)).bottom(px(-3.5)).rounded(px(10.5)).border(px(1.5)).border_color(ui.accent))),
             )
             .child(
                 div()
@@ -463,7 +463,8 @@ fn icon_picker(ui: UiColors, current: &str, cx: &mut Context<Workspace>) -> AnyE
                 .child(
                     div()
                         .p(px(3.))
-                        .rounded(ui.r(12.))
+                        // Follows the icon's corners, which are the same in both designs.
+                        .rounded(px(12.))
                         .border_2()
                         .border_color(if on { ui.accent } else { gpui::transparent_black() })
                         .child(gpui::img(image.clone()).size(px(44.))),
