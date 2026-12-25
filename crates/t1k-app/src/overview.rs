@@ -146,7 +146,7 @@ fn new_tag(ws: &Workspace) -> Div {
         .h(px(16.))
         .flex()
         .items_center()
-        .rounded(px(4.))
+        .rounded(ui.r(4.))
         .border_1()
         .border_color(ui.text_tertiary.opacity(0.5))
         .text_size(px(9.5))
@@ -164,12 +164,12 @@ fn chip(ws: &Workspace, text: String, dot: Option<Hsla>) -> Div {
         .flex()
         .items_center()
         .gap(px(6.))
-        .rounded(px(5.))
+        .rounded(ui.r(5.))
         .border_1()
         .border_color(ui.border)
         .text_size(px(11.))
         .text_color(ui.text_secondary)
-        .when_some(dot, |d, c| d.child(div().size(px(6.)).rounded(px(3.)).bg(c)))
+        .when_some(dot, |d, c| d.child(div().size(px(6.)).rounded(ui.r(3.)).bg(c)))
         .child(text)
 }
 
@@ -207,7 +207,7 @@ fn frame(ws: &Workspace, id: String, selected: bool, rim: Option<Hsla>, tab: usi
     div()
         .id(SharedString::from(id))
         .flex_none()
-        .rounded(px(10.))
+        .rounded(ui.r(10.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(border)
@@ -256,7 +256,7 @@ fn needs_card(ws: &Workspace, i: usize, selected: bool, cx: &mut Context<Workspa
     let n = lines.len();
     let screen = div()
         .flex_none()
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .bg(ui.bg_terminal)
         .border_1()
         .border_color(ui.border)
@@ -308,7 +308,7 @@ fn working_row(ws: &Workspace, i: usize, selected: bool, dense: bool, cx: &mut C
     if dense {
         return base
             .h(px(32.))
-            .rounded(px(7.))
+            .rounded(ui.r(7.))
             .child(crate::sidebar::glyph(t, ui, ws.started, t.program.is_some(), 0.8))
             .child(div().flex_none().max_w(px(200.)).truncate().text_size(px(12.5)).text_color(ui.text_primary).child(t.title()))
             .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(ui.text_tertiary).child(now))
@@ -316,7 +316,7 @@ fn working_row(ws: &Workspace, i: usize, selected: bool, dense: bool, cx: &mut C
             .into_any_element();
     }
     base.h(px(54.))
-        .rounded(px(8.))
+        .rounded(ui.r(8.))
         .child(crate::sidebar::glyph(t, ui, ws.started, t.program.is_some(), 1.))
         .child(
             div()
@@ -345,7 +345,7 @@ fn quiet_chip(ws: &Workspace, i: usize, selected: bool, cx: &mut Context<Workspa
     let t = &ws.tabs[i];
     frame(ws, format!("ov-{}", t.id), selected, None, i, cx)
         .h(px(28.))
-        .rounded(px(7.))
+        .rounded(ui.r(7.))
         .pl(px(6.))
         .pr(px(10.))
         .flex()
@@ -361,7 +361,7 @@ fn empty(ws: &Workspace, title: &str, text: String) -> AnyElement {
     let ui = ws.ui;
     div()
         .flex_none()
-        .rounded(px(10.))
+        .rounded(ui.r(10.))
         .border_1()
         .border_dashed()
         .border_color(ui.border)
@@ -447,7 +447,7 @@ pub fn render(ws: &Workspace, selected: usize, cx: &mut Context<Workspace>) -> A
                     .h(px(28.))
                     .pl(px(6.))
                     .pr(px(10.))
-                    .rounded(px(7.))
+                    .rounded(ui.r(7.))
                     .bg(ui.bg_raised)
                     .border_1()
                     .border_color(ui.border)

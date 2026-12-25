@@ -333,7 +333,7 @@ fn seg_row<T: Clone + PartialEq + 'static>(
                 .id(SharedString::from(format!("{id}-{n}")))
                 .h(px(26.))
                 .px(px(10.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .flex()
                 .items_center()
                 .text_size(px(12.))
@@ -381,7 +381,7 @@ fn field(ws: &Workspace, ed: &Editor, f: Field, placeholder: &str, mono: bool, c
         .min_w_0()
         .h(px(30.))
         .px(px(9.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .bg(ui.bg_control)
         .border_1()
         .border_color(if bad { ui.status_error } else if focused { ui.accent.opacity(0.6) } else { ui.border })
@@ -409,7 +409,7 @@ fn small_button(ui: UiColors, id: impl Into<SharedString>, text: impl Into<Share
         .id(id.into())
         .h(px(24.))
         .px(px(8.))
-        .rounded(px(5.))
+        .rounded(ui.r(5.))
         .flex()
         .items_center()
         .text_size(px(12.))
@@ -669,7 +669,7 @@ pub fn editor(ws: &Workspace, ed: &Editor, cx: &mut Context<Workspace>) -> State
     let warn = ed.warn.then(|| {
         div()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(ui.r(8.))
             .bg(ui.status_needs.opacity(0.1))
             .border_1()
             .border_color(ui.status_needs.opacity(0.5))
@@ -705,7 +705,7 @@ pub fn editor(ws: &Workspace, ed: &Editor, cx: &mut Context<Workspace>) -> State
         .max_h(px(720.))
         .mt(px(60.))
         .p(px(20.))
-        .rounded(px(12.))
+        .rounded(ui.r(12.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(ui.border)
@@ -745,7 +745,7 @@ pub fn section(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         .child(div().flex_1().text_size(px(12.)).text_color(ui.text_tertiary).child("They run in this order. Each fires at most once per cooldown, per tab or across tabs."))
         .child(small_button(ui, "tr-pause", if paused { "Resume all" } else { "Pause all" }).on_click(cx.listener(|this, _, _, cx| this.toggle_triggers_paused(cx))))
         .child(small_button(ui, "tr-new", "+ New trigger").bg(ui.accent).text_color(ui.on_accent).on_click(cx.listener(|this, _, window, cx| this.edit_trigger(None, window, cx))));
-    let mut list = div().flex().flex_col().rounded(px(8.)).border_1().border_color(ui.border).overflow_hidden();
+    let mut list = div().flex().flex_col().rounded(ui.r(8.)).border_1().border_color(ui.border).overflow_hidden();
     let n = ws.config.triggers.len();
     for (i, t) in ws.config.triggers.iter().enumerate() {
         let (count, last) = fired(&t.name);
@@ -839,7 +839,7 @@ pub fn section(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .id(SharedString::from(format!("tr-start-{k}")))
                 .w(px(250.))
                 .p(px(10.))
-                .rounded(px(8.))
+                .rounded(ui.r(8.))
                 .bg(ui.bg_control)
                 .flex()
                 .flex_col()

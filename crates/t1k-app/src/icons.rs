@@ -128,6 +128,19 @@ pub fn sidebar(color: Hsla) -> impl IntoElement {
         }, color)
 }
 
+/// A window split in two: panes side by side.
+pub fn split(color: Hsla) -> impl IntoElement {
+    icon_at(16., |pt, p| {
+            p.move_to(pt(2., 3.));
+            p.line_to(pt(12., 3.));
+            p.line_to(pt(12., 11.));
+            p.line_to(pt(2., 11.));
+            p.close();
+            p.move_to(pt(7., 3.));
+            p.line_to(pt(7., 11.));
+        }, color)
+}
+
 /// Two right chevrons: fold a right-hand panel away.
 pub fn collapse_right(color: Hsla) -> impl IntoElement {
     // Title-bar icons draw at 16 px (14 read too small there).

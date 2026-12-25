@@ -707,7 +707,7 @@ fn cell(ws: &Workspace, key: &IconFor, id: String, pick: &Pick, size: f32, on: b
         .id(SharedString::from(id))
         .size(px(size - 2.))
         .flex_none()
-        .rounded(px(7.))
+        .rounded(ui.r(7.))
         .flex()
         .items_center()
         .justify_center()
@@ -754,12 +754,12 @@ pub fn render(ws: &Workspace, key: &IconFor, at: Point<Pixels>, query: &str, sel
     let label = |t: String| div().px(px(4.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_tertiary).child(t);
 
     // Emoji · Apps · Image, full width.
-    let seg = div().h(px(24.)).p(px(2.)).rounded(px(7.)).bg(ui.bg_sidebar).border_1().border_color(ui.border).flex().text_size(px(12.)).children(MODES.iter().map(|(m, name)| {
+    let seg = div().h(px(24.)).p(px(2.)).rounded(ui.r(7.)).bg(ui.bg_sidebar).border_1().border_color(ui.border).flex().text_size(px(12.)).children(MODES.iter().map(|(m, name)| {
         let (m, on) = (*m, *m == mode);
         div()
             .id(SharedString::from(format!("icon-mode-{name}")))
             .flex_1()
-            .rounded(px(5.))
+            .rounded(ui.r(5.))
             .flex()
             .items_center()
             .justify_center()
@@ -784,7 +784,7 @@ pub fn render(ws: &Workspace, key: &IconFor, at: Point<Pixels>, query: &str, sel
                 .id("emoji-search")
                 .h(px(30.))
                 .px(px(10.))
-                .rounded(px(7.))
+                .rounded(ui.r(7.))
                 .bg(ui.bg_sidebar)
                 .border_1()
                 .border_color(ui.accent.opacity(0.6))
@@ -825,7 +825,7 @@ pub fn render(ws: &Workspace, key: &IconFor, at: Point<Pixels>, query: &str, sel
                 div()
                     .id(SharedString::from(format!("cat-{i}")))
                     .size(px(28.))
-                    .rounded(px(6.))
+                    .rounded(ui.r(6.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -896,7 +896,7 @@ pub fn render(ws: &Workspace, key: &IconFor, at: Point<Pixels>, query: &str, sel
                     .id("icon-remove")
                     .h(px(28.))
                     .px(px(6.))
-                    .rounded(px(6.))
+                    .rounded(ui.r(6.))
                     .flex()
                     .items_center()
                     .text_size(px(12.5))
@@ -920,7 +920,7 @@ pub fn render(ws: &Workspace, key: &IconFor, at: Point<Pixels>, query: &str, sel
         .top(px(top_y))
         .w(px(300.))
         .p(px(10.))
-        .rounded(px(12.))
+        .rounded(ui.r(12.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(ui.border)

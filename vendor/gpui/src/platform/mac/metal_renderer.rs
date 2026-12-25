@@ -374,7 +374,7 @@ impl MetalRenderer {
             let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
 
             let command_buffer =
-                self.draw_primitives(scene, &mut instance_buffer, drawable, viewport_size);
+                self.draw_primitives(scene, &mut instance_buffer, drawable.texture(), viewport_size);
 
             match command_buffer {
                 Ok(command_buffer) => {
@@ -419,11 +419,48 @@ impl MetalRenderer {
         }
     }
 
+    /// T1K patch: draw the scene into a texture of its own and save it as a PNG. Works while the
+    /// screen is locked or the window is covered.
+    pub fn save_picture(&mut self, scene: &Scene, path: &std::path::Path) -> Result<()> {
+        let s = self.layer.drawable_size();
+        let (w, h) = (s.width.ceil() as u64, s.height.ceil() as u64);
+        let texture_descriptor = metal::TextureDescriptor::new();
+        texture_descriptor.set_width(w);
+        texture_descriptor.set_height(h);
+        texture_descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
+        texture_descriptor.set_storage_mode(metal::MTLStorageMode::Shared);
+        texture_descriptor
+            .set_usage(metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead);
+        let target = self.device.new_texture(&texture_descriptor);
+        let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
+        let command_buffer = self.draw_primitives(
+            scene,
+            &mut instance_buffer,
+            &target,
+            size((w as i32).into(), (h as i32).into()),
+        )?;
+        command_buffer.commit();
+        command_buffer.wait_until_completed();
+        self.instance_buffer_pool.lock().release(instance_buffer);
+        let mut bytes = vec![0u8; (w * h * 4) as usize];
+        target.get_bytes(
+            bytes.as_mut_ptr() as *mut c_void,
+            w * 4,
+            metal::MTLRegion::new_2d(0, 0, w, h),
+            0,
+        );
+        for p in bytes.chunks_exact_mut(4) {
+            p.swap(0, 2);
+        }
+        image::save_buffer(path, &bytes, w as u32, h as u32, image::ExtendedColorType::Rgba8)?;
+        Ok(())
+    }
+
     fn draw_primitives(
         &mut self,
         scene: &Scene,
         instance_buffer: &mut InstanceBuffer,
-        drawable: &metal::MetalDrawableRef,
+        target: &metal::TextureRef,
         viewport_size: Size<DevicePixels>,
     ) -> Result<metal::CommandBuffer> {
         let command_queue = self.command_queue.clone();
@@ -433,7 +470,7 @@ impl MetalRenderer {
 
         let mut command_encoder = new_command_encoder(
             command_buffer,
-            drawable,
+            target,
             viewport_size,
             |color_attachment| {
                 color_attachment.set_load_action(metal::MTLLoadAction::Clear);
@@ -470,7 +507,7 @@ impl MetalRenderer {
 
                     command_encoder = new_command_encoder(
                         command_buffer,
-                        drawable,
+                        target,
                         viewport_size,
                         |color_attachment| {
                             color_attachment.set_load_action(metal::MTLLoadAction::Load);
@@ -1161,7 +1198,7 @@ impl MetalRenderer {
 
 fn new_command_encoder<'a>(
     command_buffer: &'a metal::CommandBufferRef,
-    drawable: &'a metal::MetalDrawableRef,
+    target: &'a metal::TextureRef,
     viewport_size: Size<DevicePixels>,
     configure_color_attachment: impl Fn(&RenderPassColorAttachmentDescriptorRef),
 ) -> &'a metal::RenderCommandEncoderRef {
@@ -1170,7 +1207,7 @@ fn new_command_encoder<'a>(
         .color_attachments()
         .object_at(0)
         .unwrap();
-    color_attachment.set_texture(Some(drawable.texture()));
+    color_attachment.set_texture(Some(target));
     color_attachment.set_store_action(metal::MTLStoreAction::Store);
     configure_color_attachment(color_attachment);
 

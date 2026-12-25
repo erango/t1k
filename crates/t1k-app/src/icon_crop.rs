@@ -223,7 +223,7 @@ pub fn render(ws: &Workspace, key: &IconFor, cx: &mut Context<Workspace>) -> Any
             .id(id)
             .h(px(26.))
             .px(px(10.))
-            .rounded(px(6.))
+            .rounded(ui.r(6.))
             .flex()
             .items_center()
             .text_size(px(12.5))
@@ -236,7 +236,7 @@ pub fn render(ws: &Workspace, key: &IconFor, cx: &mut Context<Workspace>) -> Any
     let Some(c) = &ws.icon_ui.crop else {
         return div()
             .h(px(150.))
-            .rounded(px(10.))
+            .rounded(ui.r(10.))
             .border_1()
             .border_dashed()
             .border_color(ui.text_tertiary)
@@ -265,7 +265,7 @@ pub fn render(ws: &Workspace, key: &IconFor, cx: &mut Context<Workspace>) -> Any
         .relative()
         .w(px(AREA_W))
         .h(px(AREA_H))
-        .rounded(px(8.))
+        .rounded(ui.r(8.))
         .overflow_hidden()
         .bg(ui.bg_sidebar)
         .cursor(gpui::CursorStyle::OpenHand)
@@ -415,7 +415,7 @@ pub fn header_label(ui: UiColors) -> gpui::Div {
         .bottom_0()
         .flex()
         .items_center()
-        .child(div().px(px(6.)).rounded(px(4.)).bg(ui.bg_sidebar).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(ui.accent).child("Set as icon"))
+        .child(div().px(px(6.)).rounded(ui.r(4.)).bg(ui.bg_sidebar).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(ui.accent).child("Set as icon"))
 }
 
 /// Make a group header take image drops: it highlights, says "Set as icon", and opens the

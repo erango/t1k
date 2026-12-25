@@ -390,7 +390,7 @@ pub fn popover(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
     let mut c = div()
         .w(px(320.))
         .p(px(14.))
-        .rounded(px(10.))
+        .rounded(ui.r(10.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(ui.border)
@@ -474,7 +474,7 @@ fn section(ws: &Workspace, key: &'static str, title: &'static str, default_open:
         .id(SharedString::from(format!("ctx-sec-{key}")))
         .h(px(28.))
         .px(px(8.))
-        .rounded(px(5.))
+        .rounded(ui.r(5.))
         .flex()
         .items_center()
         .gap(px(6.))
@@ -769,7 +769,7 @@ pub fn pane(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         tools_body = tools_body.child(
             div()
                 .id(SharedString::from(key.clone()))
-                .rounded(px(4.))
+                .rounded(ui.r(4.))
                 .cursor_pointer()
                 .hover(move |d| d.bg(ui.bg_hover))
                 .on_click(cx.listener(move |this, _, _, cx| {

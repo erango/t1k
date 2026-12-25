@@ -193,6 +193,15 @@ Amber and red are used only for states where a person needs to act.
 - Category colors come from the theme's ANSI blue, cyan, magenta and green and mixes of its fg and bg, never yellow or red. Neighbors too close in hue and lightness switch to the bright slot or a lightness step.
 - The transcript's `session_context` entry (the user's email) is never read.
 
+## Designs: Phosphor and Prism
+
+Canvas: https://claude.ai/artifact/3obz6PAdnjKbcdphFTh4yF. Settings › Appearance › Design; every theme works in both.
+
+- **Phosphor** (default): edge to edge, the selected tab joined to its terminal by an outline.
+- **Prism**: the sidebar floats 8 pt inside the window (radius 16) on lifted, solid "glass" with a rim and a shadow. The toolbar is a 60 pt band in the terminal's color with 34 pt capsules; the title sits over a line with status, project, branch and step. The selected row is a filled capsule, with no outline. Headings are in sentence case.
+- Agent output is never restyled or covered. Status colors mean the same in both.
+- Loud states in Prism show in the line under the title and as Open prompt; the bar itself isn't tinted.
+
 ## Motion
 
 - The Working arc completes one rotation every 900 ms.

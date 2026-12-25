@@ -77,6 +77,7 @@ const fn s(key: CfgKey, name: &'static str, options: &'static [(&'static str, &'
 const APPEARANCE: &[(&str, &str)] = &[("system", "System"), ("dark", "Dark"), ("light", "Light")];
 const DENSITY: &[(&str, &str)] = &[("compact", "Compact"), ("comfortable", "Comfortable"), ("spacious", "Spacious")];
 const SECOND_LINE: &[(&str, &str)] = &[("none", "None"), ("status", "Status"), ("branch", "Branch"), ("folder", "Folder")];
+const DESIGN: &[(&str, &str)] = &[("phosphor", "Phosphor"), ("prism", "Prism")];
 const TITLE: &[(&str, &str)] = &[("auto", "Auto"), ("command", "Command"), ("folder", "Folder"), ("branch", "Branch")];
 const GROUP_COLORS: &[(&str, &str)] = &[("auto", "Automatic"), ("manual", "Only when I pick")];
 const SESSION_COLOR: &[(&str, &str)] = &[("swatch", "Swatch"), ("corner", "Corner"), ("tint", "Tint"), ("line", "Line"), ("off", "Off")];
@@ -87,6 +88,7 @@ const AFTER_CLOSE: &[(&str, &str)] = &[("below", "Tab below"), ("above", "Tab ab
 const SETTINGS: [&[Setting]; STEPS] = [
     &[],
     &[
+        s(&["interface", "design"], "Design", DESIGN),
         s(&["appearance"], "Appearance", APPEARANCE),
         s(&["theme", "dark"], "Dark theme", &[]),
         s(&["theme", "light"], "Light theme", &[]),
@@ -338,7 +340,7 @@ pub fn example_tag(ui: UiColors) -> gpui::Div {
         .px(px(5.))
         .flex()
         .items_center()
-        .rounded(px(4.))
+        .rounded(ui.r(4.))
         .border_1()
         .border_color(ui.accent.opacity(0.5))
         .text_size(px(10.5))
@@ -820,7 +822,7 @@ pub fn welcome_section(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<An
         div()
             .w_full()
             .p(px(14.))
-            .rounded(px(10.))
+            .rounded(ui.r(10.))
             .bg(ui.bg_terminal)
             .border_1()
             .border_color(ui.border)
@@ -944,7 +946,7 @@ fn frame(ui: UiColors, top: f32, content: impl IntoElement, caption: impl Into<S
         .flex_none()
         .relative()
         .overflow_hidden()
-        .rounded(px(10.))
+        .rounded(ui.r(10.))
         .bg(ui.bg_sidebar)
         .border_1()
         .border_color(ui.border)
@@ -960,7 +962,7 @@ fn frame(ui: UiColors, top: f32, content: impl IntoElement, caption: impl Into<S
                 .pb(px(10.))
                 // Covers rows that run long; rounded so the frame's corners stay round.
                 .bg(ui.bg_sidebar)
-                .rounded_b(px(9.))
+                .rounded_b(ui.r(9.))
                 .border_t_1()
                 .border_color(ui.border)
                 .text_size(px(11.5))
@@ -1078,7 +1080,7 @@ fn mini_row(ws: &Workspace, r: Mini, two: bool) -> AnyElement {
         ui.text_secondary
     };
     let lit = r.selected || r.ring;
-    let ring_bg = if lit { ui.bg_terminal } else { ui.bg_sidebar };
+    let ring_bg = if r.selected && !r.ring { ui.sidebar_selected } else if lit { ui.bg_terminal } else { ui.bg_sidebar };
     let icon_el = if r.ghost {
         div().size(px(icon)).flex_none().rounded(px((icon * 0.24).round())).border_1().border_dashed().border_color(ui.accent).into_any_element()
     } else {
@@ -1097,7 +1099,7 @@ fn mini_row(ws: &Workspace, r: Mini, two: bool) -> AnyElement {
         .items_center()
         .gap(px(8.))
         // As in the sidebar, the selected row joins the right edge (the terminal's side).
-        .map(|d| if r.selected && !r.ring { d.bg(ui.bg_terminal).rounded_l(px(6.)) } else { d.mr(px(6.)).rounded(px(6.)) })
+        .map(|d| if r.selected && !r.ring && ui.prism { d.bg(ui.sidebar_selected).ml(px(6.)).mr(px(6.)).pl(px(14.)).rounded(ui.r(6.)) } else if r.selected && !r.ring { d.bg(ui.bg_terminal).rounded_l(px(6.)) } else { d.mr(px(6.)).rounded(px(6.)) })
         .when(r.ring, |d| d.bg(ui.bg_terminal).border(px(1.5)).border_color(ui.accent))
         .when(r.ghost, |d| d.bg(ui.accent.opacity(0.08)).border_1().border_dashed().border_color(ui.accent))
         .when(r.closing, |d| d.opacity(0.5))
@@ -1145,7 +1147,7 @@ fn mini_sidebar(ws: &Workspace, groups: Vec<Group>) -> AnyElement {
     let mut col = div().flex().flex_col();
     for (n, g) in groups.into_iter().enumerate() {
         let mut rows = div().relative().flex().flex_col().gap(px(2.));
-        if let Some(c) = group_hue(ws, g.label) {
+        if let Some(c) = group_hue(ws, g.label).filter(|_| !ui.prism) {
             rows = rows.child(div().absolute().left(px(7.)).top_0().bottom_0().w(px(2.)).rounded(px(1.)).bg(c.opacity(a)));
         }
         for r in g.rows {
@@ -1212,17 +1214,19 @@ fn sample_groups(ws: &Workspace, plain: bool) -> Vec<Group> {
 
 /// The T1K icon the user picked (Settings › Interface), for the banner and the Dock.
 fn app_icon(ws: &Workspace, size: f32) -> impl IntoElement {
-    static ICONS: LazyLock<[Arc<gpui::Image>; 3]> = LazyLock::new(|| {
+    static ICONS: LazyLock<[Arc<gpui::Image>; 4]> = LazyLock::new(|| {
         let img = |b: &'static [u8]| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, b.to_vec()));
         [
             img(include_bytes!("../../../resources/icon-256.png")),
             img(crate::platform::dock_icon_png("prompt", false).unwrap_or_default()),
             img(crate::platform::dock_icon_png("wordmark", false).unwrap_or_default()),
+            img(crate::platform::dock_icon_png("prism", false).unwrap_or_default()),
         ]
     });
     let i = match ws.config.interface.app_icon.as_str() {
         "prompt" => 1,
         "wordmark" => 2,
+        "prism" => 3,
         _ => 0,
     };
     img(ICONS[i].clone()).size(px(size)).flex_none()
@@ -1261,6 +1265,7 @@ fn look_step(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -
     let ui = ws.ui;
     let c = &ws.config;
     let mut rows: Vec<AnyElement> = crate::match_ui::setup_offer(ws, cx).into_iter().collect();
+    rows.push(stacked(ui, "Design", None, crate::settings::design_seg(ws, cx)));
     rows.push(stacked(ui, "Appearance", None, seg(ui, "setup-mode", &c.appearance, APPEARANCE, &["appearance"], cx)));
     let names = match c.appearance.as_str() {
         "dark" => ws.theme_slot(true).name.to_string(),
@@ -1273,7 +1278,7 @@ fn look_step(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -
         .overflow_hidden()
         .h(px(26.))
         .px(px(10.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .flex()
         .items_center()
         .gap(px(6.))
@@ -1293,8 +1298,17 @@ fn look_step(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -
     rows.push(line(ui, "Size", None, stepper(ui, "setup-size", f.size as f64, 1., (8., 32.), &["terminal", "font", "size"], |v| format!("{v:.0} px"), cx)));
     rows.push(line(ui, "Line height", None, stepper(ui, "setup-lh", f.line_height as f64, 0.05, (1., 2.), &["terminal", "font", "line_height"], |v| format!("{v:.2}"), cx)));
     let h = FRAME_H - 2. - 12. - CAPTION_H - 10.;
-    let term = div().px(px(10.)).child(crate::match_ui::preview(ws.theme, &f.family, f.size, f.line_height, FRAME_W - 22., h));
-    (rows, Some(frame(ui, 12., term, "Every tab, open and new, changes as you pick.")))
+    // The window in the chosen design, then its text.
+    let (w, gap) = (FRAME_W - 22., 8.);
+    let window = crate::settings::design_preview(ws.theme, ws.prism(), w);
+    let look = div()
+        .px(px(10.))
+        .flex()
+        .flex_col()
+        .gap(px(gap))
+        .child(window)
+        .child(crate::match_ui::preview(ws.theme, &f.family, f.size, f.line_height, w, h - (w * 0.6).round() - gap));
+    (rows, Some(frame(ui, 12., look, "Every tab, open and new, changes as you pick.")))
 }
 
 fn sidebar_step(ws: &Workspace, cx: &mut Context<Workspace>) -> Step {
@@ -1438,7 +1452,7 @@ fn attention_step(ws: &Workspace, cx: &mut Context<Workspace>) -> Step {
     };
     let banner = div()
         .p(px(10.))
-        .rounded(px(12.))
+        .rounded(ui.r(12.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(ui.border)
@@ -1467,7 +1481,7 @@ fn attention_step(ws: &Workspace, cx: &mut Context<Workspace>) -> Step {
                 .child(div().truncate().text_size(px(11.5)).text_color(ui.text_secondary).child(reason)),
         );
     // A slice of the Dock: T1K between two neighbors, with the count when the badge is on.
-    let tile = |c: u32| div().size(px(34.)).flex_none().rounded(px(8.)).bg(gpui::rgb(c));
+    let tile = |c: u32| div().size(px(34.)).flex_none().rounded(ui.r(8.)).bg(gpui::rgb(c));
     let slot = |icon: AnyElement, running: bool| {
         div()
             .flex()
@@ -1501,7 +1515,7 @@ fn attention_step(ws: &Workspace, cx: &mut Context<Workspace>) -> Step {
         });
     let dock = div()
         .h(px(52.))
-        .rounded(px(14.))
+        .rounded(ui.r(14.))
         .bg(ui.bg_control.opacity(0.6))
         .border_1()
         .border_color(ui.border)
@@ -1629,7 +1643,7 @@ fn keys_step(ws: &Workspace, cx: &mut Context<Workspace>) -> Step {
                 .h(px(22.))
                 .flex()
                 .items_center()
-                .rounded(px(5.))
+                .rounded(ui.r(5.))
                 .text_size(px(11.5))
                 .text_color(ui.text_tertiary)
                 .cursor_pointer()
@@ -1649,7 +1663,7 @@ fn keys_step(ws: &Workspace, cx: &mut Context<Workspace>) -> Step {
                 .border_color(ui.border)
                 .when(waiting, |d| d.bg(ui.bg_hover))
                 .child(
-                    div().min_w(px(44.)).h(px(24.)).px(px(7.)).flex_none().rounded(px(5.)).bg(ui.bg_control).flex().items_center().justify_center()
+                    div().min_w(px(44.)).h(px(24.)).px(px(7.)).flex_none().rounded(ui.r(5.)).bg(ui.bg_control).flex().items_center().justify_center()
                         .text_size(px(12.)).text_color(ui.text_primary).child(keys),
                 )
                 .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(ui.text_primary).child(t.label()))
@@ -1715,7 +1729,7 @@ fn split_preview(ws: &Workspace) -> AnyElement {
     div()
         .mx(px(10.))
         .h(px(FRAME_H - 2. - 12. - 26. - CAPTION_H - 10.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .overflow_hidden()
         .bg(gpui::rgb(t.bg))
         .border_1()
@@ -1820,7 +1834,7 @@ pub fn render(ws: &Workspace, step: usize, window: &mut Window, cx: &mut Context
                 .h(px(30.))
                 .flex_none()
                 .px(px(10.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .flex()
                 .items_center()
                 .gap(px(9.))
@@ -1896,7 +1910,7 @@ pub fn render(ws: &Workspace, step: usize, window: &mut Window, cx: &mut Context
     div()
         .w(px(760.))
         .h(px(520.))
-        .rounded(px(14.))
+        .rounded(ui.r(14.))
         .overflow_hidden()
         .bg(ui.bg_raised)
         .border_1()

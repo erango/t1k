@@ -62,13 +62,16 @@ line_height = 1.45
 fallbacks = ["Symbols Nerd Font Mono", "MesloLGS NF", "Meslo LG L DZ for Powerline", "Menlo", "Apple Color Emoji"]
 
 [interface]
+# "phosphor" (edge to edge, the selected tab joined to its terminal) or "prism" (a floating
+# glass sidebar and toolbar). Every theme works in both.
+design = "phosphor"
 # Sidebar rows and program icons: "compact" (28 px rows, 16 px icons), "comfortable"
 # (34 / 22) or "spacious" (40 / 28). With a second line, icons span both lines.
 density = "comfortable"
 # Text size of the sidebar and panels (the terminal font has its own size).
 text_size = 13
-# Dock icon: "face" (the android), "prompt" (>_) or "wordmark" (T1K). Each turns red
-# while a tab needs you. Finder keeps the face.
+# Dock icon: "face" (the android), "prism" (the android in glass), "prompt" (>_) or
+# "wordmark" (T1K). Each turns red while a tab needs you. Finder keeps the face.
 app_icon = "face"
 # Draws the group's color around the selected tab and the terminal it opens.
 selected_outline = true
@@ -395,6 +398,7 @@ impl Default for QuickCfg {
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct InterfaceCfg {
+    pub design: String,
     pub density: String,
     pub text_size: f32,
     pub app_icon: String,
@@ -405,7 +409,7 @@ pub struct InterfaceCfg {
 
 impl Default for InterfaceCfg {
     fn default() -> Self {
-        Self { density: "comfortable".into(), text_size: 13., app_icon: "face".into(), selected_outline: true, group_counts: false, outputs_section_limit: 5 }
+        Self { design: "phosphor".into(), density: "comfortable".into(), text_size: 13., app_icon: "face".into(), selected_outline: true, group_counts: false, outputs_section_limit: 5 }
     }
 }
 
@@ -416,6 +420,10 @@ impl Default for LinksCfg {
 }
 
 impl InterfaceCfg {
+    pub fn prism(&self) -> bool {
+        self.design == "prism"
+    }
+
     /// Sidebar row height for the density (one line).
     pub fn row_height(&self) -> f32 {
         match self.density.as_str() {

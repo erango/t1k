@@ -27,7 +27,8 @@ pub enum Part {
 }
 
 pub fn render(ws: &Workspace, shown: Shown, inactive: bool, part: Part) -> Option<AnyElement> {
-    if !ws.config.interface.selected_outline || ws.tabs.is_empty() {
+    // Prism marks the selected tab with a fill; nothing joins it to the terminal.
+    if !ws.config.interface.selected_outline || ws.prism() || ws.tabs.is_empty() {
         return None;
     }
     // Hidden sidebar: one terminal, nothing to point at. The rail has no row join to flow into,

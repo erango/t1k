@@ -79,6 +79,10 @@ fn set<V: Into<toml_edit::Value>>(keys: &'static [&'static str], v: V) {
 /// A setting row: label and description. The config key isn't shown (search still finds it).
 fn row(ui: UiColors, e: Entry, n: usize) -> impl IntoElement {
     let gid = SharedString::from(format!("setting-{n}"));
+    // Design's tiles name themselves.
+    if e.label.is_empty() {
+        return div().id(gid).p(px(18.)).child(e.control);
+    }
     div()
         .id(gid.clone())
         .group(gid.clone())
@@ -110,9 +114,13 @@ fn card(ui: UiColors, label: &str, rows: Vec<AnyElement>) -> impl IntoElement {
         .flex_col()
         .gap(px(6.))
         .when(!label.is_empty(), |d| {
-            d.child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_tertiary).child(label.to_uppercase()))
+            d.child(if ui.prism {
+                div().px(px(16.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(label.to_string())
+            } else {
+                div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_tertiary).child(label.to_uppercase())
+            })
         })
-        .child(div().rounded(px(9.)).bg(ui.bg_terminal).border_1().border_color(ui.border).overflow_hidden().flex().flex_col().children({
+        .child(div().rounded(ui.r(9.)).bg(ui.bg_card).border_1().border_color(ui.border).overflow_hidden().flex().flex_col().children({
             // The hover fill follows the card's rounded corners on its first and last rows:
             // clipping is square, so a square fill would poke out at the corners.
             let n = rows.len();
@@ -120,8 +128,8 @@ fn card(ui: UiColors, label: &str, rows: Vec<AnyElement>) -> impl IntoElement {
             rows.into_iter().enumerate().map(move |(i, r)| {
                 div()
                     .id(SharedString::from(format!("card-{key}-{i}")))
-                    .when(i == 0, |d| d.rounded_t(px(8.)))
-                    .when(i + 1 == n, |d| d.rounded_b(px(8.)))
+                    .when(i == 0, |d| d.rounded_t(ui.r(8.)))
+                    .when(i + 1 == n, |d| d.rounded_b(ui.r(8.)))
                     .hover(move |d| d.bg(ui.bg_hover))
                     .child(r)
             })
@@ -131,9 +139,9 @@ fn card(ui: UiColors, label: &str, rows: Vec<AnyElement>) -> impl IntoElement {
 pub(crate) fn pill(ui: UiColors, id: String, label: String, on: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(SharedString::from(id))
-        .px(px(10.))
+        .px(px(if ui.prism { 13. } else { 10. }))
         .h(px(26.))
-        .rounded(px(6.))
+        .rounded(ui.cap(6., 26.))
         .flex()
         .items_center()
         .text_size(px(12.))
@@ -179,7 +187,7 @@ pub(crate) fn stepper(
         div()
             .id(SharedString::from(format!("{id}-{suffix}")))
             .size(px(26.))
-            .rounded(px(6.))
+            .rounded(ui.cap(6., 26.))
             .flex()
             .items_center()
             .justify_center()
@@ -261,7 +269,7 @@ fn theme_tiles(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .group(gid.clone())
             .w(px(144.))
             .p(px(6.))
-            .rounded(px(10.))
+            .rounded(ui.r(10.))
             .flex()
             .flex_col()
             .gap(px(7.))
@@ -275,7 +283,7 @@ fn theme_tiles(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 div()
                     .relative()
                     .child(theme_preview(t))
-                    .when(now, |d| d.child(div().absolute().top(px(-3.5)).left(px(-3.5)).right(px(-3.5)).bottom(px(-3.5)).rounded(px(10.5)).border(px(1.5)).border_color(ui.accent))),
+                    .when(now, |d| d.child(div().absolute().top(px(-3.5)).left(px(-3.5)).right(px(-3.5)).bottom(px(-3.5)).rounded(ui.r(10.5)).border(px(1.5)).border_color(ui.accent))),
             )
             .child(
                 div()
@@ -299,13 +307,142 @@ fn theme_tiles(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     div().flex().gap(px(8.)).children(slots.into_iter().map(tile)).into_any_element()
 }
 
-/// Three icon tiles; the chosen one has an accent ring.
+/// Setup's Look step: the design as two choices (its preview frame draws the chosen one).
+pub(crate) fn design_seg(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let ui = ws.ui;
+    let choice = |v: &'static str, label: &str| {
+        pill(ui, format!("setup-design-{v}"), label.into(), ws.prism() == (v == "prism")).on_click(cx.listener(move |this, _, window, cx| this.set_design(v, window, cx)))
+    };
+    div().flex().child(seg_box(ui).child(choice("phosphor", "Phosphor")).child(choice("prism", "Prism"))).into_any_element()
+}
+
+/// Settings › Appearance › Design: both designs drawn small in the
+/// current theme. A click switches at once (config.toml's watcher would take a moment).
+fn design_tiles(ws: &Workspace, w: f32, cx: &mut Context<Workspace>) -> AnyElement {
+    let ui = ws.ui;
+    let current = ws.prism();
+    let tile = |prism: bool, name: &'static str, desc: &'static str| {
+        let on = prism == current;
+        div()
+            .id(name)
+            .w(px(w + 10.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| this.set_design(if prism { "prism" } else { "phosphor" }, window, cx)))
+            .child(
+                div()
+                    .p(px(3.))
+                    .rounded(px(12.))
+                    .border_2()
+                    .border_color(if on { ui.accent } else { gpui::transparent_black() })
+                    .when(!on, |d| d.hover(move |d| d.border_color(ui.border)))
+                    .child(design_preview(ws.theme, prism, w)),
+            )
+            .child(
+                div()
+                    .px(px(5.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(name))
+                    .child(div().text_size(px(12.)).text_color(ui.text_tertiary).child(desc)),
+            )
+    };
+    div()
+        .flex()
+        .gap(px(24.))
+        .child(tile(false, "Phosphor", "Edge to edge, with the tab joined to its terminal"))
+        .child(tile(true, "Prism", "A glass sidebar and toolbar over the terminal"))
+        .into_any_element()
+}
+
+/// A window drawn small in a design: sidebar with rows, title, a few lines of terminal.
+pub(crate) fn design_preview(t: &t1k_themes::Theme, prism: bool, w: f32) -> gpui::Div {
+    let u = if prism { t.prism_ui() } else { t.ui() };
+    let k = w / 290.;
+    let s = |v: f32| px(v * k);
+    let bar = |bw: f32, bh: f32, c: Hsla| div().flex_none().w(s(bw)).h(s(bh)).rounded(s(bh / 2.)).bg(c);
+    let lights = || div().flex().gap(s(3.)).children([0xff5f57u32, 0xfebc2e, 0x28c840].map(|c| div().size(s(5.)).rounded_full().bg(gpui::rgb(c))));
+    let row = |i: usize, title: f32, sub: f32, dot: Option<Hsla>| {
+        let selected = i == 1;
+        div()
+            .h(s(17.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(s(5.))
+            .pl(s(5.))
+            .pr(s(6.))
+            .map(|d| match (prism, selected) {
+                (true, _) => d.mx(s(4.)).rounded(s(5.)),
+                (false, true) => d.ml(s(9.)).rounded_l(s(3.)),
+                (false, false) => d.ml(s(6.)).mr(s(4.)),
+            })
+            .when(selected, |d| d.bg(u.sidebar_selected))
+            .child(div().size(s(9.)).flex_none().rounded(s(2.5)).bg(if i % 3 == 2 { u.link.opacity(0.7) } else { gpui::rgb(0xc96a4b).into() }))
+            .child(div().flex_1().flex().flex_col().gap(s(2.5)).child(bar(title, 3., if selected && prism { u.accent } else { u.text_primary })).child(bar(sub, 2., u.text_tertiary.opacity(0.7))))
+            .children(dot.map(|c| div().size(s(4.)).flex_none().rounded_full().bg(c)))
+    };
+    let side = div()
+        .absolute()
+        .flex()
+        .flex_col()
+        .gap(s(2.))
+        .bg(u.bg_sidebar)
+        .map(|d| {
+            if prism {
+                d.left(s(5.)).top(s(5.)).bottom(s(5.)).w(s(78.)).rounded(s(10.)).border_1().border_color(u.sidebar_edge).shadow_md()
+            } else {
+                d.left_0().top_0().bottom_0().w(s(80.)).rounded_l(s(7.))
+            }
+        })
+        .child(div().pl(s(7.)).pt(s(if prism { 7. } else { 6. })).pb(s(4.)).child(lights()))
+        .child(div().mx(s(6.)).mb(s(5.)).h(s(9.)).flex_none().rounded(s(if prism { 4.5 } else { 2.5 })).bg(if prism { u.sidebar_hover } else { u.bg_raised }))
+        .child(div().pl(s(8.)).pb(s(1.)).child(bar(26., 2.5, u.text_secondary)))
+        .child(row(0, 34., 24., Some(u.status_needs)))
+        .child(row(1, 38., 28., None))
+        .child(row(2, 30., 34., None))
+        .child(div().pl(s(8.)).pt(s(5.)).pb(s(1.)).child(bar(20., 2.5, u.text_secondary)))
+        .child(row(3, 36., 20., None))
+        .child(row(4, 26., 30., Some(u.accent)));
+    let pill = |pw: f32| div().w(s(pw)).h(s(11.)).flex_none().rounded(s(5.5)).bg(u.bg_sidebar).border_1().border_color(u.sidebar_edge);
+    let head = div()
+        .absolute()
+        .right_0()
+        .flex()
+        .items_center()
+        .gap(s(5.))
+        .map(|d| if prism { d.left(s(90.)).top(s(8.)).pr(s(7.)) } else { d.left(s(80.)).top_0().h(s(17.)).pl(s(7.)).pr(s(7.)).border_b_1().border_color(u.border) })
+        .when(prism, |d| d.child(pill(20.)))
+        .child(div().flex_1().flex().flex_col().gap(s(2.5)).child(bar(54., 3., u.text_primary)).when(prism, |d| d.child(bar(34., 2., u.text_tertiary))))
+        .when(prism, |d| d.child(pill(24.)).child(pill(38.)))
+        .when(!prism, |d| d.child(bar(18., 3., u.text_tertiary)));
+    let (fg, green): (Hsla, Hsla) = (gpui::rgb(t.fg).into(), gpui::rgb(t.ansi[2]).into());
+    let lines = [(130., fg.opacity(0.5)), (0., fg), (150., fg), (112., fg), (0., fg), (86., green), (134., fg.opacity(0.5)), (0., fg), (96., green), (120., fg.opacity(0.5))];
+    div()
+        .relative()
+        .w(px(w))
+        .h(px((w * 0.6).round()))
+        .rounded(px(8.))
+        .overflow_hidden()
+        .bg(gpui::rgb(t.bg))
+        .border_1()
+        .border_color(gpui::hsla(0., 0., 0.5, 0.28))
+        .child(div().absolute().left(s(if prism { 92. } else { 88. })).top(s(if prism { 32. } else { 26. })).flex().flex_col().gap(s(6.)).children(lines.map(|(lw, c)| bar(lw, 3., c))))
+        .child(head)
+        .child(side)
+}
+
+/// The icon tiles; the chosen one has an accent ring.
 fn icon_picker(ui: UiColors, current: &str, cx: &mut Context<Workspace>) -> AnyElement {
     use std::sync::{Arc, LazyLock};
     static ICONS: LazyLock<Vec<(&'static str, &'static str, Arc<gpui::Image>)>> = LazyLock::new(|| {
         let img = |b: &'static [u8]| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, b.to_vec()));
         vec![
             ("face", "Face", img(include_bytes!("../../../resources/icon-256.png"))),
+            ("prism", "Prism", img(crate::platform::dock_icon_png("prism", false).unwrap())),
             ("prompt", "Prompt", img(crate::platform::dock_icon_png("prompt", false).unwrap())),
             ("wordmark", "Wordmark", img(crate::platform::dock_icon_png("wordmark", false).unwrap())),
         ]
@@ -326,7 +463,7 @@ fn icon_picker(ui: UiColors, current: &str, cx: &mut Context<Workspace>) -> AnyE
                 .child(
                     div()
                         .p(px(3.))
-                        .rounded(px(12.))
+                        .rounded(ui.r(12.))
                         .border_2()
                         .border_color(if on { ui.accent } else { gpui::transparent_black() })
                         .child(gpui::img(image.clone()).size(px(44.))),
@@ -337,6 +474,11 @@ fn icon_picker(ui: UiColors, current: &str, cx: &mut Context<Workspace>) -> AnyE
     row.into_any_element()
 }
 
+/// What holds a row of choices: in Prism, one capsule.
+fn seg_box(ui: UiColors) -> gpui::Div {
+    div().flex().map(|d| if ui.prism { d.rounded(px(15.)).p(px(2.)).bg(ui.bg_control) } else { d.gap(px(4.)) })
+}
+
 pub(crate) fn seg(
     ui: UiColors,
     id: &'static str,
@@ -345,7 +487,7 @@ pub(crate) fn seg(
     keys: &'static [&'static str],
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let mut seg = div().flex().gap(px(4.));
+    let mut seg = seg_box(ui);
     for &(v, label) in options {
         seg = seg.child(pill(ui, format!("{id}-{v}"), label.into(), current == v).on_click(cx.listener(move |_, _, _, _| set(keys, v))));
     }
@@ -413,6 +555,8 @@ fn entries(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
     let text = |v: &str| div().max_w(px(260.)).truncate().text_size(px(12.)).font_family("JetBrains Mono").text_color(ui.text_secondary).child(if v.is_empty() { "auto".to_string() } else { v.to_string() }).into_any_element();
     use Section::*;
     let mut out = vec![
+        e(Appearance, "Design", "", "", "interface.design", "design look style prism phosphor glass floating rounded sidebar toolbar",
+            design_tiles(ws, 290., cx)),
         e(Appearance, "Theme", "Mode", "System follows macOS; ⌘⇧L flips dark and light", "appearance", "dark light system theme",
             seg(ui, "mode", &c.appearance, &[("system", "System"), ("dark", "Dark"), ("light", "Light")], &["appearance"], cx)),
         e(Appearance, "Theme", "Themes", "Opens every theme with a live preview", "theme.dark", "theme dark light colors themes",
@@ -423,11 +567,11 @@ fn entries(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
             toggle(ui, "blur", c.window.background_blur, &["window", "background_blur"], cx).into_any_element()),
         e(Appearance, "Window", "See-through program colors", "Colors programs paint behind text show through too", "window.background_opacity_cells", "cells background colors opacity",
             toggle(ui, "opacitycells", c.window.background_opacity_cells, &["window", "background_opacity_cells"], cx).into_any_element()),
-        e(Appearance, "App", "App icon", "In the Dock; it turns red while a tab needs you", "interface.app_icon", "icon dock logo face prompt wordmark",
+        e(Appearance, "App", "App icon", "In the Dock; it turns red while a tab needs you", "interface.app_icon", "icon dock logo face prism glass prompt wordmark",
             icon_picker(ui, &c.interface.app_icon, cx)),
         e(Interface, "Sidebar", "Density", "Row height: 28 / 34 / 40", "interface.density", "compact spacious rows",
             seg(ui, "density", &c.interface.density, &[("compact", "Compact"), ("comfortable", "Comfortable"), ("spacious", "Spacious")], &["interface", "density"], cx)),
-        e(Interface, "Sidebar", "Outline selected tab", "Draws the group's color around the selected tab and the terminal it opens", "interface.selected_outline", "funnel border highlight selection active",
+        e(Interface, "Sidebar", "Outline selected tab", if ui.prism { "Phosphor only: draws the group's color around the selected tab and its terminal" } else { "Draws the group's color around the selected tab and the terminal it opens" }, "interface.selected_outline", "funnel border highlight selection active",
             toggle(ui, "seloutline", c.interface.selected_outline, &["interface", "selected_outline"], cx).into_any_element()),
         e(Interface, "Sidebar", "Show active tabs only", "Hides tabs with nothing going on: only working, needs you, error and unread stay, plus the one you're on. ⌘P still finds every tab.", "sidebar.active_only", "filter active hide quiet idle working fewer",
             toggle(ui, "activeonly", c.sidebar.active_only, &["sidebar", "active_only"], cx).into_any_element()),
@@ -701,7 +845,7 @@ fn key_row(ws: &Workspace, b: &'static crate::keymap::Bind, cx: &mut Context<Wor
             .px(px(7.))
             .flex()
             .items_center()
-            .rounded(px(5.))
+            .rounded(ui.r(5.))
             .bg(ui.bg_sidebar)
             .border_1()
             .border_color(if on { ui.accent } else { ui.border })
@@ -714,7 +858,7 @@ fn key_row(ws: &Workspace, b: &'static crate::keymap::Bind, cx: &mut Context<Wor
         .id(SharedString::from(format!("keys-{id}")))
         .flex()
         .gap(px(4.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .p(px(2.))
         .cursor_pointer()
         .hover(move |d| d.bg(ui.bg_hover))
@@ -834,7 +978,7 @@ fn terminal_preview(ws: &Workspace) -> impl IntoElement {
     let c = &ws.config;
     div()
         .p(px(12.))
-        .rounded(px(8.))
+        .rounded(ui.r(8.))
         .bg(ui.bg_terminal)
         .border_1()
         .border_color(ui.border)
@@ -870,7 +1014,13 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
     } else {
         Vec::new()
     };
-    let mut nav = div().w(px(220.)).flex_none().rounded_l(px(11.)).px(px(10.)).py(px(12.)).flex().flex_col().gap(px(2.)).bg(ui.bg_sidebar).border_r_1().border_color(ui.border);
+    let mut nav = div().w(px(220.)).flex_none().px(px(10.)).py(px(12.)).flex().flex_col().gap(px(2.)).bg(ui.bg_sidebar).map(|d| {
+        if ui.prism {
+            d.my(px(8.)).ml(px(8.)).rounded(ui.r(18.)).border_1().border_color(ui.sidebar_edge).shadow_md()
+        } else {
+            d.rounded_l(ui.r(11.)).border_r_1().border_color(ui.border)
+        }
+    });
     // Typing goes to this field whenever the font picker isn't open, so it shows a caret and
     // an accent border like a focused field; clicking it takes the typing back from the picker.
     let focused = !ws.fonts.open;
@@ -881,7 +1031,7 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
             .h(px(30.))
             .mb(px(10.))
             .px(px(10.))
-            .rounded(px(7.))
+            .rounded(ui.cap(7., 30.))
             .bg(ui.bg_raised)
             .border_1()
             .border_color(if focused { ui.accent } else { ui.border })
@@ -918,12 +1068,12 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
                 .id(SharedString::from(format!("sec-{}", s.label())))
                 .h(px(30.))
                 .px(px(10.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .flex()
                 .items_center()
                 .text_size(px(13.))
-                .text_color(if on { ui.text_primary } else if dim { ui.text_disabled } else { ui.text_secondary })
-                .when(on, |d| d.bg(ui.bg_selected).font_weight(FontWeight::MEDIUM))
+                .text_color(if on && ui.prism { ui.accent } else if on { ui.text_primary } else if dim { ui.text_disabled } else { ui.text_secondary })
+                .when(on, |d| d.bg(if ui.prism { ui.sidebar_selected } else { ui.bg_selected }).font_weight(FontWeight::MEDIUM))
                 .hover(move |d| d.bg(ui.bg_hover))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings_query.clear();
@@ -949,11 +1099,11 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
         .w(px(w))
         .h(px(h))
         .mt(px(48.))
-        .rounded(px(12.))
+        .rounded(ui.r(12.))
         .overflow_hidden()
-        .bg(ui.bg_raised)
+        .bg(if ui.prism { ui.bg_panel } else { ui.bg_raised })
         .border_1()
-        .border_color(ui.border)
+        .border_color(if ui.prism { ui.sidebar_edge } else { ui.border })
         .shadow_lg()
         .flex()
         .relative()
@@ -974,7 +1124,8 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
                             .px(px(28.))
                             .pt(px(12.))
                             .pb(px(16.))
-                            .bg(ui.bg_raised)
+                            .bg(if ui.prism { ui.bg_panel } else { ui.bg_raised })
+                            .rounded_br(ui.r(12.))
                             .border_t_1()
                             .border_color(ui.border)
                             .shadow(vec![gpui::BoxShadow {
@@ -994,7 +1145,7 @@ fn render_inner(ws: &Workspace, section: Section, window: &mut Window, cx: &mut 
                 .top(px(14.))
                 .right(px(14.))
                 .size(px(26.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .flex()
                 .items_center()
                 .justify_center()

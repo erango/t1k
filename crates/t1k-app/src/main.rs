@@ -42,6 +42,7 @@ mod helper;
 mod helper_cli;
 mod close;
 mod power;
+mod prism;
 mod github;
 mod group_icons;
 mod custom_icon;

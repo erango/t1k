@@ -110,6 +110,46 @@ def wordmark_svg(alert=False):
                 CHROME_TILE.replace('y1="330" x2="0" y2="700"', 'y1="400" x2="0" y2="620"'))
 
 
+# Red to violet, as light leaves a prism: each band is a wedge from the face to the tile's edge.
+SPECTRUM = ["#FF5D5D", "#FF9F45", "#FFD84D", "#5FD98A", "#4FB6FF", "#8C7BFF"]
+
+
+def prism_svg(alert=False):
+    """Alt icon 3: the android as a glass prism. A beam comes in from the left and leaves as a
+    spectrum; the tile has a glass rim. Needs you: the eyes open in red, as on the face."""
+    cell, mid = 41, 512
+    ox, oy = 512 - 8 * cell, 512 - 8 * cell + 6
+    left, right = 100, 924
+    inner = ox + 13 * cell
+    out0, out1, in0, in1 = 372, 740, 470, 560
+    n = len(SPECTRUM)
+    at = lambda a, b, i: a + (b - a) * i / n
+    fan = "\n    ".join(
+        f'<path d="M{inner} {at(in0, in1, i):.1f} L{right} {at(out0, out1, i):.1f} V{at(out0, out1, i + 1):.1f} L{inner} {at(in0, in1, i + 1):.1f}Z" fill="{c}"/>'
+        for i, c in enumerate(SPECTRUM)
+    )
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5D7391"/><stop offset=".55" stop-color="#2B3850"/><stop offset="1" stop-color="#1A2234"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".75"/><stop offset=".4" stop-color="#FFFFFF" stop-opacity=".12"/><stop offset="1" stop-color="#FFFFFF" stop-opacity=".45"/></linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".55"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".22"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+    <clipPath id="tile"><rect x="{left}" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="{left}" y="100" width="824" height="824" fill="url(#glass)"/>
+    <path d="M{left} 580 L{ox + 3 * cell} 492 V528 L{left} 616Z" fill="url(#beam)"/>
+    {fan}
+    <rect x="{left}" y="100" width="824" height="824" fill="url(#sheen)"/>
+  </g>
+  <g shape-rendering="crispEdges">
+    {face_rects(ALERT if alert else FACE, cell, ox, oy)}
+  </g>
+  <rect x="104" y="104" width="816" height="816" rx="181" fill="none" stroke="url(#rim)" stroke-width="8"/>
+</svg>
+"""
+
+
 def srgb(hex_):
     r, g, b = (hex_ >> 16) & 255, (hex_ >> 8) & 255, hex_ & 255
     return f"srgb:{r / 255:.5f},{g / 255:.5f},{b / 255:.5f},1.00000"
@@ -191,7 +231,7 @@ def main():
     # Alternative app icons (Settings › Appearance › App icon). The Dock shows them while T1K
     # runs; each has a needs-you variant.
     (res / "icons").mkdir(exist_ok=True)
-    for name, make in {"prompt": prompt_svg, "wordmark": wordmark_svg}.items():
+    for name, make in {"prompt": prompt_svg, "wordmark": wordmark_svg, "prism": prism_svg}.items():
         for alert in (False, True):
             path = res / "icons" / f"{name}{'-alert' if alert else ''}.svg"
             path.write_text(make(alert))

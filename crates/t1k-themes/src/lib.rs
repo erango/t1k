@@ -84,6 +84,14 @@ pub struct UiColors {
     pub toast_accent: Hsla,
     /// Opacity for program icons (lowered while the window is inactive).
     pub icon_alpha: f32,
+    /// The Prism design's colors: surfaces are glass, corners are rounder (`r`).
+    pub prism: bool,
+    /// The selected row's fill (Phosphor joins it to the terminal, so it's the terminal's color).
+    pub sidebar_selected: Hsla,
+    /// The right-hand panel and the Settings page.
+    pub bg_panel: Hsla,
+    /// Grouped cards in Settings.
+    pub bg_card: Hsla,
 }
 
 fn blend(a: Hsla, b: Hsla, t: f32) -> Hsla {
@@ -93,6 +101,28 @@ fn blend(a: Hsla, b: Hsla, t: f32) -> Hsla {
 }
 
 impl UiColors {
+    /// A corner radius, given as Phosphor's. Prism rounds more, in step, so nested corners
+    /// (a menu and its rows) keep fitting each other.
+    pub fn r(&self, phosphor: f32) -> gpui::Pixels {
+        let r = if !self.prism || phosphor <= 2. {
+            phosphor
+        } else if phosphor <= 4. {
+            phosphor + 1.
+        } else if phosphor <= 7. {
+            phosphor + 3.
+        } else if phosphor <= 9. {
+            phosphor + 5.
+        } else {
+            phosphor + 8.
+        };
+        gpui::px(r)
+    }
+
+    /// The corner of a control `h` high: a capsule in Prism.
+    pub fn cap(&self, phosphor: f32, h: f32) -> gpui::Pixels {
+        gpui::px(if self.prism { h / 2. } else { phosphor })
+    }
+
     /// The window's inactive look (canvas v3-u, option d), `k` of the way there (0 = active,
     /// 1 = inactive, in between while fading). Chrome text and accents soften toward the
     /// sidebar, borders and fills flatten. Amber and red stay as they are, so a tab that needs
@@ -232,6 +262,56 @@ impl Theme {
                 1.,
             ),
             icon_alpha: 1.,
+            prism: false,
+            sidebar_selected: hsla(bg, 1.),
+            bg_panel: hsla(sidebar, 1.),
+            bg_card: hsla(bg, 1.),
+        }
+    }
+
+    /// The Prism design's colors: the sidebar and toolbar are glass lifted off the terminal, and
+    /// interface text, the accent and the status colors move toward white (black on light
+    /// themes) until they read on that glass. The terminal keeps the theme's own colors.
+    pub fn prism_ui(&self) -> UiColors {
+        let base = self.ui();
+        let (bg, fg, dark, hc) = (self.bg, self.fg, self.is_dark(), self.is_high_contrast());
+        let end = if dark { 0xffffff } else { 0x000000 };
+        let glass = if hc { bg } else { mix(bg, fg, if dark { 0.13 } else { 0.035 }) };
+        let selected = mix(glass, fg, if hc { 0.2 } else if dark { 0.13 } else { 0.1 });
+        // The hardest surface text sits on: a selected row.
+        let lift = |c: u32, min: f32| {
+            (0..=25).map(|i| mix(c, end, i as f32 * 0.04)).find(|&c| contrast(c, selected) >= min && contrast(c, bg) >= min).unwrap_or(end)
+        };
+        let accent = lift(self.accent.unwrap_or(if dark { self.ansi[12] } else { self.ansi[4] }), 4.5);
+        // Some light themes use a near-black yellow, which no longer reads as a warning.
+        let amber = if !dark && !hc && contrast(self.ansi[3], bg) > 7. { 0xb06200 } else { self.ansi[3] };
+        let tier = |t: f32, high: f32| mix(bg, fg, if hc { high } else { t });
+        let step = |d: f32, l: f32, h: f32| hsla(mix(bg, fg, if hc { h } else if dark { d } else { l }), 1.);
+        UiColors {
+            bg_sidebar: hsla(glass, 1.),
+            sidebar_hover: hsla(mix(glass, fg, if hc { 0.12 } else { 0.06 }), 1.),
+            sidebar_selected: hsla(selected, 1.),
+            sidebar_edge: if hc { hsla(fg, 0.7) } else if dark { hsla(0xffffff, 0.14) } else { hsla(0x000000, 0.12) },
+            bg_raised: step(0.17, 0., 0.16),
+            bg_hover: step(0.22, 0.06, 0.22),
+            bg_selected: step(0.27, 0.11, 0.3),
+            bg_control: step(0.24, 0.13, 0.26),
+            bg_panel: step(0.05, 0.035, 0.),
+            bg_card: step(0.1, 0., 0.1),
+            text_primary: hsla(lift(fg, 7.), 1.),
+            text_secondary: hsla(lift(tier(0.72, 0.9), 4.5), 1.),
+            text_tertiary: hsla(lift(tier(0.6, 0.85), 4.5), 1.),
+            text_quiet: hsla(lift(tier(0.64, 0.87), 4.5), 1.),
+            text_disabled: hsla(lift(tier(0.45, 0.7), 3.), 1.),
+            status_working: hsla(lift(tier(0.6, 0.85), 4.5), 1.),
+            accent: hsla(accent, 1.),
+            on_accent: hsla(on(accent), 1.),
+            link: hsla(lift(self.link_hex(), 4.5), 1.),
+            status_needs: hsla(lift(amber, 4.5), 1.),
+            status_done: hsla(lift(self.ansi[2], 4.5), 1.),
+            status_error: hsla(lift(self.ansi[1], 4.5), 1.),
+            prism: true,
+            ..base
         }
     }
 }
@@ -331,6 +411,35 @@ mod tests {
         }
         assert!(!find("Mercury Dark").unwrap().is_high_contrast());
         assert!(!find("Mercury Light").unwrap().is_high_contrast());
+    }
+
+    #[test]
+    fn prism_text_reads_on_its_glass() {
+        let hex = |c: Hsla| {
+            let c = c.to_rgb();
+            let ch = |v: f32| (v * 255.).round() as u32;
+            ch(c.r) << 16 | ch(c.g) << 8 | ch(c.b)
+        };
+        for t in BUILTIN {
+            let u = t.prism_ui();
+            for surface in [u.bg_sidebar, u.sidebar_selected, u.bg_terminal] {
+                for (what, c, min) in [
+                    ("primary", u.text_primary, 6.),
+                    ("secondary", u.text_secondary, 4.4),
+                    ("tertiary", u.text_tertiary, 4.4),
+                    ("accent", u.accent, 4.4),
+                    ("needs", u.status_needs, 4.4),
+                    ("done", u.status_done, 4.4),
+                    ("error", u.status_error, 4.4),
+                ] {
+                    let r = contrast(hex(c), hex(surface));
+                    assert!(r >= min, "{}: {what} {r:.2}", t.name);
+                }
+            }
+            assert!(contrast(hex(u.on_accent), hex(u.accent)) >= 4.4, "{}: on accent", t.name);
+            // The terminal's own surface never changes with the design.
+            assert_eq!(hex(u.bg_terminal), t.bg);
+        }
     }
 
     #[test]

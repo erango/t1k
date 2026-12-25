@@ -1790,6 +1790,11 @@ impl Window {
         self.platform_window.set_app_id(app_id);
     }
 
+    /// T1K patch: moves the close, minimize and zoom buttons (macOS).
+    pub fn set_traffic_light_position(&self, position: Point<Pixels>) {
+        self.platform_window.set_traffic_light_position(position);
+    }
+
     /// Sets the window background appearance.
     pub fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
         self.platform_window
@@ -2006,6 +2011,17 @@ impl Window {
             self.mark_view_dirty(entity);
         }
         self.invalidator.replace_views(views);
+    }
+
+    /// T1K patch: draw the window now and save it as a PNG, without the window's own buttons and
+    /// Core Animation layers. For debugging: it works with the screen locked.
+    pub fn save_picture(&mut self, path: &std::path::Path, cx: &mut App) -> Result<()> {
+        // Twice: what follows the last frame's layout (sticky headers, scrolling) settles.
+        for _ in 0..2 {
+            self.refresh();
+            self.draw(cx).clear();
+        }
+        self.platform_window.save_picture(&self.rendered_frame.scene, path)
     }
 
     #[profiling::function]

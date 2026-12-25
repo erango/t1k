@@ -37,7 +37,7 @@ pub fn indicator(ws: &crate::workspace::Workspace, id: &'static str, cx: &mut gp
             .id(id)
             .size(px(22.))
             .flex_none()
-            .rounded(px(5.))
+            .rounded(ui.r(5.))
             .flex()
             .items_center()
             .justify_center()

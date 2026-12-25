@@ -230,7 +230,7 @@ pub fn pane_overlay(ws: &Workspace, id: &str) -> Option<AnyElement> {
                 div()
                     .h(px(30.))
                     .px(px(14.))
-                    .rounded(px(15.))
+                    .rounded(ui.r(15.))
                     .bg(ui.bg_raised)
                     .border_1()
                     .border_color(if failed.is_some() { ui.status_error.opacity(0.5) } else { ui.border })

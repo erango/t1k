@@ -430,8 +430,8 @@ fn render_markdown(ui: UiColors, sel: &Sel, blocks: &[Block]) -> AnyElement {
                 .child(spans_text(ui, sel, spans, 13.5, ui.text_tertiary, id))
                 .into_any_element(),
             Block::Code(lang, text) => div()
-                .rounded(px(7.))
-                .bg(ui.bg_sidebar)
+                .rounded(ui.r(7.))
+                .bg(if ui.prism { ui.bg_card } else { ui.bg_sidebar })
                 .border_1()
                 .border_color(ui.border)
                 .p(px(12.))
@@ -448,7 +448,7 @@ fn render_markdown(ui: UiColors, sel: &Sel, blocks: &[Block]) -> AnyElement {
                 .into_any_element(),
             Block::Rule => div().h(px(1.)).my(px(6.)).bg(ui.border).into_any_element(),
             Block::Table(rows) => {
-                let mut t = div().flex().flex_col().rounded(px(6.)).border_1().border_color(ui.border).overflow_hidden();
+                let mut t = div().flex().flex_col().rounded(ui.r(6.)).border_1().border_color(ui.border).overflow_hidden();
                 for (r, row) in rows.iter().enumerate() {
                     let mut line = div().flex().when(r == 0, |d| d.bg(ui.bg_hover)).when(r > 0, |d| d.border_t_1().border_color(ui.border));
                     for (c, cell) in row.iter().enumerate() {
@@ -478,7 +478,7 @@ pub fn render(ws: &Workspace, v: &Viewer, cx: &mut Context<Workspace>) -> AnyEle
             .px(px(8.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(ui.r(6.))
             .text_size(px(12.))
             .text_color(ui.text_secondary)
             .hover(move |d| d.bg(ui.bg_hover).text_color(ui.text_primary))
@@ -489,7 +489,7 @@ pub fn render(ws: &Workspace, v: &Viewer, cx: &mut Context<Workspace>) -> AnyEle
     let reveal = v.path.clone();
     let system = v.path.clone();
     let header = div()
-        .h(px(44.))
+        .h(px(ws.bar_h()))
         .flex_none()
         .px(px(14.))
         .flex()
@@ -625,7 +625,7 @@ pub fn render(ws: &Workspace, v: &Viewer, cx: &mut Context<Workspace>) -> AnyEle
         .h_full()
         .flex()
         .flex_col()
-        .bg(ui.bg_raised)
+        .bg(if ui.prism { ui.bg_panel } else { ui.bg_raised })
         .border_l_1()
         .border_color(ui.border)
         .child(header)

@@ -120,7 +120,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         // Design v3-y c: a 2 px line in the group's color down its rows, in its own gutter at
         // x 8 (off the window edge), from just under the header to the last row. A plain guide:
         // it ignores selection, since the selected fill joining the terminal already says it.
-        if let Some(c) = ws.group_color(&key).filter(|_| !folded) {
+        // Prism has no guide lines: the group's name and the gap say it.
+        if let Some(c) = ws.group_color(&key).filter(|_| !folded && !ui.prism) {
             let a = if ws.theme.is_dark() { 0.5 } else { 0.55 };
             group = group.child(div().absolute().left(px(LINE_X)).top(px(28.)).bottom_0().w(px(2.)).rounded(px(1.)).bg(c.opacity(a)));
         }
@@ -232,13 +233,11 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         div()
             .id(id)
             .h(px(30.))
-            .rounded(px(7.))
-            .bg(ui.bg_raised)
-            .border_1()
-            .border_color(ui.border)
+            .rounded(ui.cap(7., 30.))
+            .map(|d| if ui.prism { d.bg(ui.sidebar_hover) } else { d.bg(ui.bg_raised).border_1().border_color(ui.border) })
             .flex()
             .items_center()
-            .hover(move |d| d.bg(ui.sidebar_hover))
+            .hover(move |d| d.bg(if ui.prism { ui.sidebar_selected } else { ui.sidebar_hover }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     };
 
@@ -251,23 +250,21 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         // In a background window the chrome dims; pointing at the sidebar lifts it, so you can
         // read the tabs to pick one before clicking.
         .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.sidebar_hovered(*hovered, cx)))
-        .relative()
-        .w(px(width))
-        .flex_none()
-        .h_full()
         .flex()
         .flex_col()
+        .map(|d| if ui.prism { crate::prism::float(d, ws, width, false) } else { d.relative().w(px(width)).flex_none().h_full() })
         .when(!ws.translucent(), |d| d.bg(ui.bg_sidebar))
         // The edge hairline is drawn first and under everything, so the selected row (and its
         // curves) can paint over it where it joins the terminal; a border can't be covered.
-        .when(!ws.translucent(), |d| d.child(div().absolute().top_0().bottom_0().right_0().w(px(1.)).bg(ui.sidebar_edge)))
+        .when(!ws.translucent() && !ui.prism, |d| d.child(div().absolute().top_0().bottom_0().right_0().w(px(1.)).bg(ui.sidebar_edge)))
         // See-through, layers would add up: the sidebar paints around the selected row instead.
-        .when(ws.translucent(), |d| d.child(backdrop(ws)))
+        .when(ws.translucent() && !ui.prism, |d| d.child(backdrop(ws)))
         // Title-bar strip: traffic lights, then back / forward; drags the window. 44 tall like
         // the title bar, so lights, icons and the title share one center (22).
         .child(
             div()
-                .h(px(44.))
+                // Prism: its middle is the toolbar's, past the glass's inset and rim.
+                .h(px(if ui.prism { crate::prism::BAR_H - 2. * (crate::prism::INSET + 1.) } else { 44. }))
                 .relative()
                 .flex_none()
                 .flex()
@@ -278,13 +275,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .pl(px(74.))
                 .pr(px(10.))
                 .gap(px(2.))
-                .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                    if ev.click_count == 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
-                })
+                .on_mouse_down(MouseButton::Left, crate::prism::drag_window)
                 .children(crate::update_ui::pill(ws, cx))
                 // v3-f B: window-level actions as plain icons beside ‹ ›.
                 .child(
@@ -300,7 +291,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         // Notifications need fixing: a dot until they work (canvas v3-bc).
                         .when(crate::access_ui::needs_fixing(), |d| d.child(div().absolute().top(px(3.)).right(px(3.)).child(crate::access_ui::dot(ui)))),
                 )
-                .child(
+                // Prism has these three in its toolbar.
+                .when(!ui.prism, |d| d.child(
                     ghost("new-tab", ui)
                         .on_click(cx.listener(|this, _, window, cx| {
                             let cwd = this.tabs.get(this.active).and_then(|t| t.cwd.clone());
@@ -310,12 +302,25 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         }))
                         .tooltip(crate::tooltip::text(ui, "New tab  ⌘T"))
                         .child(crate::icons::plus_at(ui.text_secondary, 16.)),
-                )
-                .child(div().w(px(1.)).h(px(16.)).mx(px(3.)).bg(ui.border))
+                ))
+                .when(!ui.prism, |d| d.child(div().w(px(1.)).h(px(16.)).mx(px(3.)).bg(ui.border)))
                 .children(crate::secure_input::indicator(ws, "secure-sidebar", cx))
                 .children(crate::usage::meter(ws, "usage-meter", cx))
-                .child(nav_button(ws, true, cx))
-                .child(nav_button(ws, false, cx))
+                .map(|d| {
+                    if ui.prism && !ws.peek {
+                        let tip = format!("Hide sidebar  {}", crate::keymap::display_for(&crate::actions::ToggleSidebar, &ws.config.keys));
+                        d.child(
+                            ghost("hide-sidebar", ui)
+                                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx))
+                                .tooltip(crate::tooltip::text(ui, tip))
+                                .child(crate::icons::sidebar(ui.text_secondary)),
+                        )
+                    } else if ui.prism {
+                        d
+                    } else {
+                        d.child(nav_button(ws, true, cx)).child(nav_button(ws, false, cx))
+                    }
+                })
                 .children(crate::restore::progress_label(ws)),
         )
         // Find owns its row.
@@ -327,7 +332,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .px(px(10.))
                 // Canvas v3-x A: the field's top border sits on the title bar's hairline (y 43),
                 // so the two read as one line.
-                .mt(px(-1.))
+                .mt(px(if ui.prism { 2. } else { -1. }))
                 .pb(px(10.))
                 .child(
                     field("find")
@@ -351,16 +356,16 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .id("active-only")
                         .size(px(30.))
                         .flex_none()
-                        .rounded(px(7.))
+                        .rounded(ui.cap(7., 30.))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when(filtering, |d| d.bg(ui.bg_raised).border_1().border_color(ui.border))
+                        .when(filtering, |d| if ui.prism { d.bg(ui.sidebar_selected) } else { d.bg(ui.bg_raised).border_1().border_color(ui.border) })
                         .when(!filtering, |d| d.hover(move |d| d.bg(ui.sidebar_hover)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_active_only(cx)))
                         .tooltip(crate::tooltip::text(ui, tip))
-                        .child(crate::icons::fewer_rows_at(if filtering { ui.text_primary } else { ui.text_tertiary }, 16.))
+                        .child(crate::icons::fewer_rows_at(if filtering && ui.prism { ui.accent } else if filtering { ui.text_primary } else { ui.text_tertiary }, 16.))
                 })
         )
         .children(attention(ws, cx))
@@ -371,6 +376,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .relative()
                 .flex_1()
                 .min_h_0()
+                // Rows scroll out above the glass's round corners.
+                .when(ui.prism, |d| d.mb(px(6.)))
                 .child(list)
                 // The selected row's outline, under the sticky header (and the toasts after it).
                 .children(crate::outline::render(ws, ws.sidebar_shown(), ws.window_inactive, crate::outline::Part::Sidebar))
@@ -383,9 +390,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .right_0()
                     .pb(px(4.))
                     .bg(ui.bg_sidebar)
-                    .border_r_1()
-                    .border_color(ui.sidebar_edge)
-                    .shadow_sm()
+                    .map(|d| if ui.prism { d.border_b_1().border_color(ui.border) } else { d.border_r_1().border_color(ui.sidebar_edge).shadow_sm() })
                     .child(group_header(ws, &key, &tabs, true, cx))
             })),
         )
@@ -408,7 +413,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .right(px(10.))
                     .bottom(px(10.))
                     .h(px(44.))
-                    .rounded(px(8.))
+                    .rounded(ui.r(8.))
                     .bg(ui.bg_sidebar)
                     .border_1()
                     .border_dashed()
@@ -451,7 +456,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
         // above a header to reorder groups (a line shows where it will land). Tabs dropped on a
         // header join that group.
         .on_drag(GroupDrag(drag_key), move |_, _, _, cx| cx.new(|_| GroupGhost { label: ghost_label.clone().into(), ui }))
-        .drag_over::<GroupDrag>(move |s, _, _, _| s.bg(ui.accent.opacity(0.18)).rounded(px(6.)))
+        .drag_over::<GroupDrag>(move |s, _, _, _| s.bg(ui.accent.opacity(0.18)).rounded(ui.r(6.)))
         // A dragged tab over the header: the header fills ("into this group") with a word on
         // what happens (canvas v3-bb); a folded group opens after a moment.
         .on_drag_move::<TabDrag>(cx.listener({
@@ -496,9 +501,9 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
         .flex_none()
         .mx(px(INSET))
         // Label at x 24, lined up with the row icons.
-        .pl(px(16.))
+        .pl(px(if ui.prism { 10. } else { 16. }))
         .pr(px(10.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .flex()
         .items_center()
         .gap(px(9.))
@@ -537,7 +542,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                 .truncate()
                 .text_size(px(12. * k))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if folded { ui.text_secondary } else { ui.text_primary })
+                .text_color(if folded || ui.prism { ui.text_secondary } else { ui.text_primary })
                 .child(label),
         )
         // Optional tab count, a step quieter than the name.
@@ -556,7 +561,8 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
             d.child(div().flex_none().text_size(px(10. * k)).font_family("JetBrains Mono").text_color(ui.text_disabled).child(folder.clone()))
         })
         // A dim disclosure caret after the name (as in Claude desktop): ▾ open, ▸ folded.
-        .child(crate::icons::caret(ui.text_tertiary, !folded))
+        // Prism puts it at the right end.
+        .when(!ui.prism, |d| d.child(crate::icons::caret(ui.text_tertiary, !folded)))
         .child(div().flex_1())
         .map(|d| {
             if let Some(hint) = drop_hint {
@@ -585,6 +591,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                 d.child(agg)
             }
         })
+        .when(ui.prism, |d| d.child(crate::icons::caret(ui.text_tertiary, !folded)))
         // v3-f D: on hover, + (new tab in this project) and ⋯ (group menu).
         .child({
             let gid = SharedString::from(format!("gh-{}", key.display()));
@@ -594,7 +601,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                 div()
                     .id(SharedString::from(id))
                     .size(px(20.))
-                    .rounded(px(5.))
+                    .rounded(ui.r(5.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -609,7 +616,7 @@ fn group_header(ws: &Workspace, key: &std::path::Path, tabs: &[usize], sticky: b
                 .pl(px(6.))
                 .flex()
                 .gap(px(2.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .bg(ui.sidebar_hover)
                 .invisible()
                 .group_hover(gid, |s| s.visible())
@@ -669,8 +676,18 @@ fn insert_line(ui: UiColors, after: bool, shift: f32) -> Div {
         .map(|d| if after { d.bottom(y) } else { d.top(y) })
         .flex()
         .items_center()
-        .child(div().size(px(8.)).flex_none().rounded(px(4.)).border_2().border_color(ui.accent).bg(ui.bg_sidebar))
+        .child(div().size(px(8.)).flex_none().rounded(ui.r(4.)).border_2().border_color(ui.accent).bg(ui.bg_sidebar))
         .child(div().flex_1().h(px(2.)).rounded(px(1.)).bg(ui.accent))
+}
+
+/// Where a row starts, from the sidebar's edge. Phosphor leaves a gutter for the group line and
+/// sets the selected row further in; Prism has neither.
+fn row_left(ui: UiColors, selected: bool) -> f32 {
+    match (ui.prism, selected) {
+        (true, _) => INSET,
+        (_, true) => SELECTED_LEFT,
+        _ => ROW_LEFT,
+    }
 }
 
 /// A boxless 24 px icon button for the title strip.
@@ -678,7 +695,7 @@ fn ghost(id: &'static str, ui: UiColors) -> gpui::Stateful<Div> {
     div()
         .id(id)
         .size(px(24.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .flex()
         .items_center()
         .justify_center()
@@ -706,11 +723,11 @@ fn quiet_row(ui: UiColors, k: f32, indent: f32, id: String) -> gpui::Stateful<Di
         .h(px(26.))
         .flex_none()
         .mt(px(ROW_GAP))
-        .ml(px(ROW_LEFT))
+        .ml(px(row_left(ui, false)))
         .mr(px(INSET))
         .pl(px(indent))
         .pr(px(12.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .flex()
         .items_center()
         .gap(px(6.))
@@ -756,7 +773,7 @@ fn icon_slot(ws: &Workspace, key: &std::path::Path, sticky: bool, cx: &mut Conte
                 div()
                     .size(px(16.))
                     .flex_none()
-                    .rounded(px(4.))
+                    .rounded(ui.r(4.))
                     .border_1()
                     .border_dashed()
                     .border_color(ui.text_disabled)
@@ -774,7 +791,8 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
     let ui = ws.ui;
     let tab = &ws.tabs[ix];
     let selected = ix == ws.active;
-    let row_left = if selected { SELECTED_LEFT } else { ROW_LEFT };
+    let plain_left = row_left(ui, false);
+    let row_left = row_left(ui, selected);
     let running = tab.program.is_some();
 
     let glyph = glyph(tab, ui, ws.started, running, k);
@@ -886,9 +904,9 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
             }
         }))
         .on_drop(cx.listener(move |this, d: &TabDrag, _, cx| this.drop_tab_on_row(&d.0, &onto, cx)))
-        .when_some(drop_line, |d, after| d.child(insert_line(ui, after, ROW_LEFT - row_left)))
+        .when_some(drop_line, |d, after| d.child(insert_line(ui, after, plain_left - row_left)))
         // Files dropped on a row go to that tab (canvas v3-aa): accent fill and ring, "Insert path".
-        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(ui.accent.opacity(0.12)).border_1().border_color(ui.accent.opacity(0.55)).rounded(px(6.)))
+        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(ui.accent.opacity(0.12)).border_1().border_color(ui.accent.opacity(0.55)).rounded(ui.r(6.)))
         .on_drag_move::<gpui::ExternalPaths>(cx.listener(move |this, e: &gpui::DragMoveEvent<gpui::ExternalPaths>, _, cx| {
             let inside = e.bounds.contains(&e.event.position);
             let paths = e.drag(cx).clone();
@@ -923,6 +941,10 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
         // B: the row tinted; C: the group line beside it in the session's color.
         .when_some(scolor.filter(|_| smode == "tint"), |d, c| d.bg(c.opacity(0.10)))
         .when_some(scolor.filter(|_| smode == "line"), |d, c| {
+            if ui.prism {
+                // Inside the row, clear of its corners.
+                return d.child(div().absolute().left(px(2.)).top(px(9.)).bottom(px(9.)).w(px(3.)).rounded(px(1.5)).bg(c));
+            }
             d.child(div().absolute().left(px(LINE_X - row_left)).top(px(-(ROW_GAP / 2.).floor())).bottom(px(-(ROW_GAP / 2.).ceil())).w(px(2.)).bg(c))
         })
         .child(
@@ -1064,14 +1086,18 @@ fn row(ws: &Workspace, block: &std::path::Path, ix: usize, cx: &mut Context<Work
                 )
                 .absolute()
                 .inset_0(),
-            )
-            .rounded_l(px(R));
+            );
         // See-through, the sidebar's backdrop leaves the row's shape for the terminal color.
-        if !ws.translucent() {
+        if ui.prism {
+            el = el.mr(px(INSET)).rounded(px(10.)).bg(ui.sidebar_selected);
+        } else {
+            el = el.rounded_l(px(R));
+        }
+        if !ws.translucent() && !ui.prism {
             el = el.bg(ui.bg_terminal).child(fillet(true)).child(fillet(false));
         }
     } else {
-        el = el.mr(px(INSET)).rounded(px(6.)).hover(move |d| d.bg(ui.sidebar_hover));
+        el = el.mr(px(INSET)).rounded(px(if ui.prism { 10. } else { 6. })).hover(move |d| d.bg(ui.sidebar_hover));
     }
     crate::power::row(ws, crate::power::Side::Full, block, &tab.id, height, ROW_GAP, el.into_any_element())
 }
@@ -1336,7 +1362,7 @@ pub(crate) fn card(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> im
             .px(px(10.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(ui.r(6.))
             .text_size(px(12. * k))
             .map(|d| match primary {
                 Some(c) => d.bg(c).text_color(ui.bg_sidebar).font_weight(FontWeight::MEDIUM),
@@ -1350,7 +1376,7 @@ pub(crate) fn card(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> im
         .id("tab-card")
         .w(px(CARD_W))
         .p(px(14.))
-        .rounded(px(10.))
+        .rounded(ui.r(10.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(ui.border)
@@ -1425,7 +1451,7 @@ pub(crate) fn card(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> im
             div()
                 .px(px(10.))
                 .py(px(8.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .bg(ui.bg_sidebar)
                 .border_1()
                 .border_color(ui.border)
@@ -1440,7 +1466,7 @@ pub(crate) fn card(ws: &Workspace, ix: usize, cx: &mut Context<Workspace>) -> im
         .children(recap.map(|r| div().text_size(px(12.5 * k)).text_color(ui.text_secondary).child(format!("Recap: {r}"))))
         .when(!chips.is_empty(), |d| {
             d.child(div().flex().flex_wrap().gap(px(6.)).children(chips.into_iter().map(|(t, c)| {
-                div().px(px(6.)).py(px(2.)).rounded(px(4.)).bg(ui.bg_control).text_size(px(11.)).font_family("JetBrains Mono").text_color(c).child(t)
+                div().px(px(6.)).py(px(2.)).rounded(ui.r(4.)).bg(ui.bg_control).text_size(px(11.)).font_family("JetBrains Mono").text_color(c).child(t)
             })))
         })
         .child(
@@ -1544,7 +1570,7 @@ fn nav_button(ws: &Workspace, back: bool, cx: &mut Context<Workspace>) -> impl I
     div()
         .id(if back { "nav-back" } else { "nav-forward" })
         .size(px(24.))
-        .rounded(px(5.))
+        .rounded(ui.r(5.))
         .flex()
         .items_center()
         .justify_center()
@@ -1564,6 +1590,9 @@ fn title_color(tab: &Tab, selected: bool, alt: bool, ui: UiColors) -> gpui::Hsla
     if alt {
         return ui.text_quiet;
     }
+    if selected && ui.prism {
+        return ui.accent;
+    }
     if selected || tab.unread || tab.reminder_due {
         return ui.text_primary;
     }
@@ -1579,7 +1608,7 @@ pub(crate) fn status_icon(tab: &Tab, ui: UiColors, sidebar_bg: gpui::Hsla, selec
 
 /// The tab's icon badged for `status` (the tab's own, or just its main pane's).
 pub(crate) fn status_icon_for(tab: &Tab, status: Option<&Status>, ui: UiColors, sidebar_bg: gpui::Hsla, selected: bool, size: f32) -> Div {
-    let ring = if selected { ui.bg_terminal } else { sidebar_bg };
+    let ring = if selected && sidebar_bg == ui.bg_sidebar { ui.sidebar_selected } else if selected { ui.bg_terminal } else { sidebar_bg };
     // The status dot scales with the icon (never below 9 px, so small icons still show it).
     let d = (size * 0.42).round().max(9.);
     let dot = |c: gpui::Hsla| Some(div().size(px(d)).rounded_full().bg(c).border_2().border_color(ring));
@@ -1798,7 +1827,7 @@ fn attention(ws: &Workspace, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
                 .mb(px(6.))
                 .pl(px(27.))
                 .pr(px(10.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .flex()
                 .items_center()
                 .text_size(px(11.5 * k))
@@ -1822,7 +1851,7 @@ fn attention(ws: &Workspace, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
 fn connect_banner(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let k = ws.config.interface.text_scale();
     let ui = ws.ui;
-    let base = || div().flex_none().mx(px(10.)).mb(px(10.)).rounded(px(8.)).overflow_hidden();
+    let base = || div().flex_none().mx(px(10.)).mb(px(10.)).rounded(ui.r(8.)).overflow_hidden();
     if !ws.hooks_installed {
         return Some(
             base()
@@ -1877,7 +1906,7 @@ fn needs_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement>
             .flex_none()
             .mx(px(INSET))
             .px(px(10.))
-            .rounded(px(6.))
+            .rounded(ui.r(6.))
             .flex()
             .items_center()
             .gap(px(7.))
@@ -1946,7 +1975,7 @@ let age = match status {
                 .mx(px(INSET))
                 .pl(px(27.))
                 .pr(px(10.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -1991,7 +2020,7 @@ impl gpui::Render for GroupGhost {
             .px(px(12.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(ui.r(6.))
             .bg(ui.bg_raised)
             .border_1()
             .border_color(ui.border)

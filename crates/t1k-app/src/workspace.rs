@@ -363,6 +363,8 @@ pub struct Workspace {
     /// The selected sidebar row's bounds, set while it paints (for the selected-tab outline).
     /// The window background last asked of macOS, so it's set only when it changes.
     window_look: Option<gpui::WindowBackgroundAppearance>,
+    /// Where the window's buttons were put (they move with the design).
+    lights: Option<gpui::Point<gpui::Pixels>>,
     pub selected_row: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     /// Set on arriving at a tab: the selected row scrolls itself into view when it's next laid out.
     pub reveal_row: std::rc::Rc<std::cell::Cell<bool>>,
@@ -522,6 +524,10 @@ impl Workspace {
             // Mercury Dark unless T1K_APPEARANCE / T1K_THEME say otherwise.
             config.appearance = "dark".into();
         }
+        // Demo mode reads no config.toml, so the design comes from here too.
+        if let Ok(d) = std::env::var("T1K_DESIGN") {
+            config.interface.design = d;
+        }
         let (mut mode, mut dark, mut light) = Self::slots(&config);
         match std::env::var("T1K_APPEARANCE").as_deref() {
             Ok("dark") => mode = AppearanceMode::Dark,
@@ -614,8 +620,8 @@ impl Workspace {
             dark,
             light,
             theme: dark,
-            ui: dark.ui(),
-            ui_base: dark.ui(),
+            ui: if config.interface.prism() { dark.prism_ui() } else { dark.ui() },
+            ui_base: if config.interface.prism() { dark.prism_ui() } else { dark.ui() },
             dim: (0., 0., Instant::now(), 0.),
             dim_anim: None,
             overlay: Overlay::None,
@@ -630,6 +636,8 @@ impl Workspace {
             sidebar_glide: Default::default(),
             pane_bounds: Default::default(),
             window_look: None,
+            // Set when the window opened (`windows.rs`), for Phosphor.
+            lights: Some(gpui::point(px(12.), px(15.))),
             outputs_scroll: gpui::ScrollHandle::new(),
             outputs_bar: Default::default(),
             drag_scroll: 0.,
@@ -1151,6 +1159,32 @@ impl Workspace {
             })
             .detach();
         }
+        // Debug aid: T1K_DEBUG_SHOT=<file.png>[,<seconds>] saves the window's drawing and quits.
+        if let Ok(spec) = std::env::var("T1K_DEBUG_SHOT") {
+            let (path, secs) = spec.rsplit_once(',').and_then(|(p, s)| Some((p.to_string(), s.parse().ok()?))).unwrap_or((spec.clone(), 3.));
+            let handle = window.window_handle();
+            cx.spawn(async move |_, cx| {
+                // Twice: with the screen locked nothing draws in between, and a terminal
+                // resized by the first drawing needs a moment for its shell to follow.
+                for (wait, last) in [(secs, false), (0.7, true)] {
+                    cx.background_executor().timer(Duration::from_secs_f32(wait)).await;
+                    let path = path.clone();
+                    // After this update: drawing needs the workspace free.
+                    let _ = cx.update(|cx| {
+                        cx.defer(move |cx| {
+                            let done = handle.update(cx, |_, window, cx| window.save_picture(Path::new(&path), cx));
+                            if let Ok(Err(e)) = done {
+                                log::error!("debug shot: {e}");
+                            }
+                            if last {
+                                std::process::exit(0);
+                            }
+                        })
+                    });
+                }
+            })
+            .detach();
+        }
         // Debug aid: T1K_DEBUG_STOP_FRAMES=1 stops the window drawing 4 s after launch.
         if std::env::var_os("T1K_DEBUG_STOP_FRAMES").is_some() {
             cx.spawn_in(window, async move |_, cx| {
@@ -1298,7 +1332,7 @@ impl Workspace {
                 "settings-quick" => Some(Overlay::Settings { section: crate::settings::Section::Quick }),
                 "settings-keys" => Some(Overlay::Settings { section: crate::settings::Section::Keybindings }),
                 "settings-search" => {
-                    this.settings_query = "font".into();
+                    this.settings_query = std::env::var("T1K_DEBUG_QUERY").unwrap_or_else(|_| "font".into());
                     Some(Overlay::Settings { section: crate::settings::Section::Appearance })
                 }
                 "menu" => Some(Overlay::Menu { tab: this.active, at }),
@@ -3187,7 +3221,7 @@ impl Workspace {
 
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.theme = self.resolve_theme(window);
-        self.ui_base = self.theme.ui();
+        self.ui_base = self.ui_for(self.theme);
         self.ui = self.ui_base.inactive(self.dim_level());
         let palette = self.theme.palette();
         for view in self.terminal_views(cx) {
@@ -3371,6 +3405,13 @@ impl Workspace {
     fn default_font_size(&self) -> f32 {
         let d = crate::config::FontCfg::default();
         if self.builtin_screen { d.size } else { d.external_size }
+    }
+
+    /// Switch between Phosphor and Prism, now and in config.toml.
+    pub(crate) fn set_design(&mut self, design: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.config.interface.design = design.into();
+        config::set(&["interface", "design"], design);
+        self.apply_theme(window, cx);
     }
 
     fn restyle_terminals(&mut self, cx: &mut Context<Self>) {
@@ -3597,6 +3638,10 @@ impl Render for Workspace {
             window.set_background_appearance(look);
             self.window_look = Some(look);
         }
+        if self.lights != Some(self.lights_at()) {
+            window.set_traffic_light_position(self.lights_at());
+            self.lights = Some(self.lights_at());
+        }
         let active_view = crate::import_ui::waiting_pane(self, self.active, cx)
             .or_else(|| self.tabs.get(self.active).map(|t| crate::split::render_panes(self, t, window, cx)));
 
@@ -3746,9 +3791,10 @@ impl Render for Workspace {
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(px(crate::rail::RAIL_W))
+                .left(px(self.content_x()))
                 .flex()
-                .shadow_lg()
+                // Prism's sidebar floats in this box and has its own shadow.
+                .map(|d| if self.prism() { d.w(px(self.config.sidebar.width.clamp(crate::rail::MIN_W, crate::rail::MAX_W) + crate::prism::INSET)) } else { d.shadow_lg() })
                 .occlude()
                 .on_hover(cx.listener(|this, over: &bool, _, cx| this.rail_hover(*over, cx)))
                 .child(crate::sidebar::render(self, cx))
@@ -3768,6 +3814,8 @@ impl Render for Workspace {
                 this.sidebar_drag_move(ev.event.position.x, cx)
             }))
             .capture_any_mouse_up(cx.listener(Self::sidebar_drag_end));
+        // Prism floats the sidebar over the terminal side, so it's drawn after it.
+        let (sidebar, floating) = if self.prism() { (sidebar.is_some().then(|| crate::prism::placeholder(self).into_any_element()), sidebar) } else { (sidebar, None) };
         root.relative().children(sidebar).child(
             div()
                 .flex_1()
@@ -3781,6 +3829,7 @@ impl Render for Workspace {
                 .children(crate::broadcast::compose_bar(self, cx)),
         )
         .children(panel)
+        .children(floating)
         .children(outline)
         .children(peek)
         // With the sidebar folded away, its notices ("Nothing needs you", Undo) show as a small

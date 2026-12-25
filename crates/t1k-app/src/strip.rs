@@ -81,10 +81,10 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
             .items_center()
             .gap(px(7.))
             .child(marker)
-            .child(div().flex_none().relative().top(n_state).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(if loud { tone } else { ui.text_secondary }).child(state))
+            .child(div().flex_none().relative().top(if ui.prism { px(0.) } else { n_state }).text_size(px(if ui.prism { 11.5 } else { 12.5 })).font_weight(FontWeight::MEDIUM).text_color(if loud { tone } else { ui.text_secondary }).child(state))
             // Room for "59s" / "59m", so the time ticking over doesn't nudge the title.
-            .child(mono(time, if loud { tone } else { ui.text_tertiary }).min_w(px(20.)).relative().top(n_time))
-            .child(div().flex_none().ml(px(5.)).w(px(1.)).h(px(16.)).bg(ui.border));
+            .child(mono(time, if loud { tone } else { ui.text_tertiary }).when(!ui.prism, |d| d.min_w(px(20.)).relative().top(n_time)))
+            .map(|d| if ui.prism { d.text_size(px(11.5)).child(div().flex_none().text_color(ui.text_disabled).child("·")) } else { d.child(div().flex_none().ml(px(5.)).w(px(1.)).h(px(16.)).bg(ui.border)) });
         // The step text is often cut off: resting on it shows the sidebar's card for this tab.
         let hover_id = format!("strip:{}", tab.map(|t| t.id.as_str()).unwrap_or(""));
         let carded = ws.card.as_deref() == Some(hover_id.as_str()) && matches!(ws.overlay, crate::overlay::Overlay::None);
@@ -103,8 +103,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .child(div().flex_none().w(px(1.)).h(px(16.)).bg(ui.border))
-                .child(div().min_w_0().relative().top(n_step).truncate().text_size(px(12.5)).text_color(ui.text_tertiary).child(d))
+                .when(!ui.prism, |d| d.child(div().flex_none().w(px(1.)).h(px(16.)).bg(ui.border)))
+                .child(div().min_w_0().relative().top(if ui.prism { px(0.) } else { n_step }).truncate().text_size(px(if ui.prism { 11.5 } else { 12.5 })).text_color(ui.text_tertiary).child(d))
         });
         (status, step)
     });
@@ -136,7 +136,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
             .gap(px(6.))
             .px(px(6.))
             .h(px(24.))
-            .rounded(px(5.))
+            .rounded(ui.r(5.))
             .when(open, |d| d.bg(ui.bg_selected))
             .when(details, |d| {
                 d.cursor_pointer()
@@ -158,15 +158,38 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let fresh = ws.outputs_new(ws.active);
     let top = agent.and_then(|a| top_output(ws, a));
 
+    // Prism's own order: the title over a quieter line, controls in capsules.
+    let prism = ui.prism;
+    let mut chip = chip;
+    let mut step = step;
+    let under = prism.then(|| {
+        let same = project.eq_ignore_ascii_case(&title);
+        let dot = || div().flex_none().text_color(ui.text_disabled).child("·");
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(11.5))
+            .line_height(px(15.))
+            .text_color(ui.text_secondary)
+            .children(chip.take())
+            .when(!same || branch.is_none(), |d| d.child(div().flex_none().child(project.clone())))
+            .when_some(branch.clone(), |d, b| d.when(!same, |d| d.child(dot())).child(div().flex_shrink().min_w(px(24.)).max_w(px(240.)).truncate().child(b)))
+            // Together, so with no room for the step its dot goes too.
+            .when_some(step.take(), |d, s| d.child(div().flex_1().min_w_0().overflow_hidden().flex().items_center().gap(px(6.)).child(dot()).child(s)))
+    });
+    let mut top = top;
+
     div()
         .id("titlebar")
-        .h(px(44.))
+        .h(px(ws.bar_h()))
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(if prism { 10. } else { 12. }))
         .pr(px(12.))
         .pl(px(match ws.sidebar_shown() {
+            _ if prism => crate::prism::bar_left(ws),
             crate::rail::Shown::Full(_) => 18.,
             // The traffic lights straddle the rail and the strip.
             crate::rail::Shown::Rail => 84. - crate::rail::RAIL_W,
@@ -174,27 +197,22 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
         }))
         .relative()
         .bg(ws.term_bg())
-        .when_some(alarm, |d, c| {
+        // Prism says it in the line under the title and with Open prompt.
+        .when_some(alarm.filter(|_| !prism), |d, c| {
             d.bg(gpui::Hsla::blend(ui.bg_terminal, c.opacity(0.06)).opacity(ws.config.window.alpha()))
                 .child(div().absolute().top_0().left_0().right_0().h(px(2.)).bg(c))
         })
-        .border_b_1()
-        .border_color(ui.border)
-        .on_mouse_down(MouseButton::Left, |ev, window, _| {
-            if ev.click_count == 2 {
-                window.zoom_window();
-            } else {
-                window.start_window_move();
-            }
-        })
+        .when(!prism, |d| d.border_b_1().border_color(ui.border))
+        .on_mouse_down(MouseButton::Left, crate::prism::drag_window)
+        .when(prism, |d| d.children(crate::prism::leading(ws, cx)))
         // Collapsed by dragging (maybe by mistake): an obvious way back, beside the traffic lights.
-        .when(!matches!(ws.sidebar_shown(), crate::rail::Shown::Full(_)), |d| {
+        .when(!prism && !matches!(ws.sidebar_shown(), crate::rail::Shown::Full(_)), |d| {
             d.child(
                 div()
                     .id("show-sidebar")
                     .flex_none()
                     .size(px(26.))
-                    .rounded(px(6.))
+                    .rounded(ui.r(6.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -207,7 +225,21 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
         })
         .children(chip)
         .when(agent.is_none(), |d| d.children(crate::import_ui::was_running(ws, cx)))
-        .child(div().flex_none().max_w(px(360.)).truncate().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(title.clone()))
+        .when_some(under, |d, under| {
+            d.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    // A narrow pane cuts the line short instead of running it under the buttons.
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(div().truncate().text_size(px(14.5)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(ui.text_primary).child(title.clone()))
+                    .child(under),
+            )
+        })
+        .when(!prism, |d| d.child(div().flex_none().max_w(px(360.)).truncate().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ui.text_primary).child(title.clone()))
         .child(
             div()
                 .flex_none()
@@ -222,8 +254,10 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                         .child(div().relative().top(n_branch).text_size(px(11.5)).font_family(MONO).child(b))
                 }),
         )
+)
         .map(|d| match step {
             Some(step) => d.child(step),
+            None if prism => d,
             None => d.child(div().flex_1()),
         })
         .children(tab.and_then(|t| t.panes.zoomed.map(|z| (z, t))).map(|(z, t)| {
@@ -249,15 +283,15 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                 div()
                     .id("open-prompt")
                     .flex_none()
-                    .h(px(26.))
-                    .px(px(10.))
+                    .h(px(if prism { crate::prism::CAPSULE_H } else { 26. }))
+                    .px(px(if prism { 14. } else { 10. }))
                     .flex()
                     .items_center()
-                    .rounded(px(6.))
+                    .rounded(ui.cap(6., crate::prism::CAPSULE_H))
                     .bg(ui.status_needs)
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui.bg_sidebar)
+                    .text_color(if prism { t1k_themes::on_hsla(ui.status_needs) } else { ui.bg_sidebar })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(|this, _, window, cx| this.go_to_prompt(window, cx)))
                     .child("Open prompt"),
@@ -271,7 +305,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                     .flex_none()
                     .h(px(22.))
                     .px(px(7.))
-                    .rounded(px(5.))
+                    .rounded(ui.r(5.))
                     .flex()
                     .items_center()
                     .text_size(px(11.5))
@@ -292,7 +326,9 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
         // With the sidebar hidden, the usage meter moves here.
         .children((!matches!(ws.sidebar_shown(), crate::rail::Shown::Full(_))).then(|| crate::secure_input::indicator(ws, "secure-strip", cx)).flatten())
         .children((!matches!(ws.sidebar_shown(), crate::rail::Shown::Full(_))).then(|| crate::usage::meter(ws, "usage-strip", cx)).flatten())
-        .child(outputs_button(ws, outputs, fresh, top, cx))
+        .when_some(top.take_if(|_| prism), |d, t| d.child(crate::prism::capsule(ws).child(top_half(ws, t, fresh, cx))))
+        .when(prism, |d| d.child(crate::prism::trailing(ws, outputs, fresh, cx)))
+        .when(!prism, |d| d.child(outputs_button(ws, outputs, fresh, top, cx))
         .child(
             div()
                 .id("more")
@@ -302,7 +338,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .text_size(px(16.))
                 .text_color(ui.text_quiet)
                 .hover(move |d| d.bg(ui.bg_hover).text_color(ui.text_primary))
@@ -312,7 +348,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
                     this.open_overlay(Overlay::MoreMenu { at: gpui::point(p.x - px(220.), p.y + px(16.)) }, window, cx);
                 }))
                 .child("⋯"),
-        )
+        ))
 }
 
 impl Workspace {
@@ -400,7 +436,7 @@ fn outputs_button(ws: &Workspace, n: usize, fresh: bool, top: Option<TopOutput>,
         .id("outputs-toggle")
         .h_full()
         .px(px(7.))
-        .map(|d| if split { d.rounded_l(px(5.)) } else { d.rounded(px(5.)) })
+        .map(|d| if split { d.rounded_l(ui.r(5.)) } else { d.rounded(ui.r(5.)) })
         .flex()
         .items_center()
         .gap(px(5.))
@@ -422,7 +458,7 @@ fn outputs_button(ws: &Workspace, n: usize, fresh: bool, top: Option<TopOutput>,
     div()
         .flex_none()
         .h(px(26.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .overflow_hidden()
         .flex()
         .items_center()
@@ -430,20 +466,19 @@ fn outputs_button(ws: &Workspace, n: usize, fresh: bool, top: Option<TopOutput>,
         .line_height(px(14.))
         .when(framed, |d| d.border_1().border_color(ui.border))
         .child(left)
-        .children(top.map(|t| {
-            let url = t.url.clone();
-            div()
-                .flex()
-                .items_center()
-                .h_full()
-                .child(div().w(px(1.)).h(px(14.)).bg(ui.border))
-                .child(
+        .children(top.map(|t| div().flex().items_center().h_full().child(div().w(px(1.)).h(px(14.)).bg(ui.border)).child(top_half(ws, t, fresh, cx))))
+}
+
+/// The direct link to a tab's top output: its checks or icon, and its number or title.
+fn top_half(ws: &Workspace, t: TopOutput, fresh: bool, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let ui = ws.ui;
+    let _ = cx;
+    let url = t.url.clone();
                     div()
                         .id("top-output")
-                        .h_full()
-                        .rounded_r(px(5.))
-                        .pl(px(7.))
-                        .pr(px(8.))
+                        .map(|d| if ui.prism { d.h(px(26.)).rounded(px(13.)).text_size(px(12.5)) } else { d.h_full().rounded_r(px(5.)) })
+                        .pl(px(if ui.prism { 10. } else { 7. }))
+                        .pr(px(if ui.prism { 10. } else { 8. }))
                         .flex()
                         .items_center()
                         .gap(px(5.))
@@ -462,7 +497,5 @@ fn outputs_button(ws: &Workspace, n: usize, fresh: bool, top: Option<TopOutput>,
                         .children(t.glyph.map(|(g, c)| div().text_size(px(10.)).text_color(c).child(g)))
                         .children(t.artifact.as_deref().map(|a| crate::icons::artifact(a, ui.text_secondary, 16.)))
                         .when(!t.kind.is_empty(), |d| d.child(div().when_some(t.state, |d, c| d.text_color(c).font_weight(FontWeight::SEMIBOLD)).child(t.kind)))
-                        .child(div().max_w(px(180.)).truncate().font_family(if t.kind == "PR" { "JetBrains Mono" } else { ".SystemUIFont" }).when(t.kind == "PR", |d| d.text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD)).child(t.label)),
-                )
-        }))
+                        .child(div().max_w(px(180.)).truncate().font_family(if t.kind == "PR" { "JetBrains Mono" } else { ".SystemUIFont" }).when(t.kind == "PR", |d| d.text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD)).child(t.label))
 }

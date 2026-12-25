@@ -461,6 +461,24 @@ impl MacWindowState {
                 let button_spacing =
                     px((min_button_frame.origin.x - close_button_frame.origin.x) as f32);
 
+                // T1K patch: buttons lower than the title bar is tall would be cut off and miss
+                // clicks, so the bar's container grows to hold them (and shrinks back).
+                let bar: id = msg_send![close_button, superview];
+                let container: id = msg_send![bar, superview];
+                if container != nil {
+                    let below = f32::from(traffic_light_position.y) as f64 + close_button_frame.size.height;
+                    let normal = f32::from(titlebar_height) as f64;
+                    let height = if below + 1. > normal { below + 8. } else { normal };
+                    let mut frame: CGRect = msg_send![container, frame];
+                    if (frame.size.height - height).abs() > 0.5 {
+                        let window_frame = NSWindow::frame(self.native_window);
+                        frame.size.height = height;
+                        frame.origin.y = window_frame.size.height - height;
+                        let _: () = msg_send![container, setFrame: frame];
+                    }
+                    origin.y += px((height - normal) as f32);
+                }
+
                 close_button_frame.origin = CGPoint::new(origin.x.into(), origin.y.into());
                 let _: () = msg_send![close_button, setFrame: close_button_frame];
                 origin.x += button_spacing;
@@ -1297,6 +1315,15 @@ impl PlatformWindow for MacWindow {
 
     fn set_app_id(&mut self, _app_id: &str) {}
 
+    // T1K patch: move the window's buttons while it's open.
+    fn set_traffic_light_position(&self, position: Point<Pixels>) {
+        let mut this = self.0.as_ref().lock();
+        if this.traffic_light_position != Some(position) {
+            this.traffic_light_position = Some(position);
+            this.move_traffic_light();
+        }
+    }
+
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
         let mut this = self.0.as_ref().lock();
 
@@ -1515,6 +1542,28 @@ impl PlatformWindow for MacWindow {
     fn draw(&self, scene: &crate::Scene) {
         let mut this = self.0.lock();
         this.renderer.draw(scene);
+    }
+
+    // T1K patch: the window's drawing as a PNG, and in the log where its buttons are.
+    fn save_picture(&self, scene: &crate::Scene, path: &std::path::Path) -> anyhow::Result<()> {
+        let mut this = self.0.lock();
+        unsafe {
+            let button: id = msg_send![this.native_window, standardWindowButton: NSWindowButton::NSWindowCloseButton];
+            let bar: id = msg_send![button, superview];
+            let container: id = msg_send![bar, superview];
+            let own: CGRect = msg_send![button, bounds];
+            let at: CGRect = msg_send![button, convertRect: own toView: nil];
+            let frame: CGRect = msg_send![container, frame];
+            let window = NSWindow::frame(this.native_window);
+            log::info!(
+                "picture: close button at {},{} size {}, title bar {} high",
+                at.origin.x,
+                window.size.height - at.origin.y - at.size.height,
+                at.size.height,
+                frame.size.height
+            );
+        }
+        this.renderer.save_picture(scene, path)
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {

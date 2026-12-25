@@ -71,7 +71,7 @@ impl Workspace {
     }
 
     pub fn sidebar_drag_move(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let p = preview_for(f32::from(x));
+        let p = preview_for(f32::from(x) - self.sidebar_x());
         if self.sidebar_drag != Some(p) {
             self.sidebar_drag = Some(p);
             self.peek = false;
@@ -134,8 +134,9 @@ pub fn edge(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     div()
         .id("sidebar-edge")
         .absolute()
-        .top(px(44.))
-        .bottom_0()
+        // Clear of the title strip; in Prism, of the glass's round corners.
+        .top(px(if ws.prism() { crate::prism::RADIUS } else { 44. }))
+        .bottom(px(if ws.prism() { crate::prism::RADIUS } else { 0. }))
         .right(px(-4.))
         .w(px(8.))
         .cursor(CursorStyle::ResizeLeftRight)
@@ -189,12 +190,12 @@ pub fn readout(ws: &Workspace) -> Option<AnyElement> {
         div()
             .absolute()
             .top(px(46.))
-            .left(px(x + 10.))
+            .left(px(ws.sidebar_x() + x + 10.))
             .px(px(8.))
             .h(px(22.))
             .flex()
             .items_center()
-            .rounded(px(5.))
+            .rounded(ui.r(5.))
             .bg(ui.bg_raised)
             .border_1()
             .border_color(ui.border)
@@ -244,7 +245,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         let ids: Vec<&str> = tabs.iter().map(|&i| ws.tabs[i].id.as_str()).collect();
         let mut gaps = ws.power.gaps(side, &key, &ids);
         g = g.children(gaps.take(None));
-        if let Some(c) = color {
+        if let Some(c) = color.filter(|_| !ui.prism) {
             let a = if ws.theme.is_dark() { 0.5 } else { 0.55 };
             g = g.child(div().absolute().left(px(3.)).top(px(18.)).bottom_0().w(px(2.)).rounded(px(1.)).bg(c.opacity(a)));
         }
@@ -265,13 +266,13 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .id(SharedString::from(format!("rail-{}", t.id)))
                     .group(SharedString::from(format!("railrow-{}", t.id)))
                     .relative()
-                    .w_full()
+                    .map(|d| if ui.prism { d.w(px(36.)).rounded(px(10.)) } else { d.w_full() })
                     .h(px(28.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(ws.term_bg()))
+                    .when(selected, |d| d.bg(if ui.prism { ui.sidebar_selected } else { ws.term_bg() }))
                     .when(!selected, |d| d.hover(move |d| d.bg(ui.sidebar_hover)))
                     .on_click(cx.listener(move |this, _, window, cx| this.activate(i, window, cx)))
                     // Design v3-r: on hover, a small × badge at the icon's top-right.
@@ -316,24 +317,12 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     }
     div()
         .id("rail")
-        .relative()
-        .w(px(RAIL_W))
-        .flex_none()
-        .h_full()
         .flex()
         .flex_col()
-        .bg(ws.side_bg())
+        .map(|d| if ws.prism() { crate::prism::float(d, ws, RAIL_W, true).pt(px(10.)).pb(px(8.)) } else { d.relative().w(px(RAIL_W)).flex_none().h_full().bg(ws.side_bg()) })
         .on_hover(cx.listener(|this, over: &bool, _, cx| this.rail_hover(*over, cx)))
         // Title strip height: the traffic lights sit over it.
-        .child(
-            div().h(px(44.)).flex_none().on_mouse_down(MouseButton::Left, |ev, window, _| {
-                if ev.click_count == 2 {
-                    window.zoom_window();
-                } else {
-                    window.start_window_move();
-                }
-            }),
-        )
+        .when(!ws.prism(), |d| d.child(div().h(px(44.)).flex_none().on_mouse_down(MouseButton::Left, crate::prism::drag_window)))
         .children((needs > 0).then(|| {
             div()
                 .id("rail-needs")
@@ -342,7 +331,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .w(px(32.))
                 .h(px(20.))
                 .flex_none()
-                .rounded(px(10.))
+                .rounded(ui.r(10.))
                 .bg(ui.status_needs)
                 .flex()
                 .items_center()

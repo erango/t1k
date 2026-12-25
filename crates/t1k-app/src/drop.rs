@@ -160,7 +160,7 @@ fn outline(ui: UiColors) -> gpui::Div {
         .left(px(2.))
         .right(px(2.))
         .bottom(px(2.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .border_1()
         .border_color(ui.accent.opacity(0.55))
         .bg(ui.accent.opacity(0.04))
@@ -173,7 +173,7 @@ fn drop_label(ui: UiColors, paths: &[PathBuf]) -> gpui::Div {
     };
     let pill = div()
         .h(px(30.))
-        .rounded(px(15.))
+        .rounded(ui.r(15.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(ui.accent.opacity(0.35))
@@ -185,7 +185,7 @@ fn drop_label(ui: UiColors, paths: &[PathBuf]) -> gpui::Div {
         .text_size(px(12.))
         .text_color(ui.text_primary)
         .map(|d| match image {
-            Some(p) => d.pl(px(5.)).pr(px(12.)).child(gpui::img(p).size(px(22.)).rounded(px(4.)).flex_none()),
+            Some(p) => d.pl(px(5.)).pr(px(12.)).child(gpui::img(p).size(px(22.)).rounded(ui.r(4.)).flex_none()),
             None => d.pl(px(10.)).pr(px(12.)).child(div().text_size(px(13.)).text_color(ui.text_secondary).child("⎘")),
         })
         .child(label(paths));
@@ -202,7 +202,7 @@ pub fn row_label(ui: UiColors, paths: &[PathBuf]) -> gpui::Div {
         .bottom_0()
         .flex()
         .items_center()
-        .child(div().px(px(6.)).rounded(px(4.)).bg(ui.bg_sidebar).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(ui.accent).child(text))
+        .child(div().px(px(6.)).rounded(ui.r(4.)).bg(ui.bg_sidebar).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(ui.accent).child(text))
 }
 
 /// The choice for a dropped theme file, at the drop point. Esc or a click away inserts nothing.
@@ -215,7 +215,7 @@ pub fn theme_choice(ws: &Workspace, path: &Path, pane: crate::split::PaneId, at:
             .id(id)
             .h(px(26.))
             .px(px(10.))
-            .rounded(px(6.))
+            .rounded(ui.r(6.))
             .flex()
             .items_center()
             .text_size(px(12.))
@@ -230,7 +230,7 @@ pub fn theme_choice(ws: &Workspace, path: &Path, pane: crate::split::PaneId, at:
         .top(at.y + px(8.))
         .w(px(250.))
         .p(px(12.))
-        .rounded(px(10.))
+        .rounded(ui.r(10.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(ui.border)

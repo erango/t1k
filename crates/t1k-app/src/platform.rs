@@ -42,13 +42,15 @@ pub fn dock_icon_png(style: &str, alert: bool) -> Option<&'static [u8]> {
         ("prompt", true) => Some(include_bytes!("../../../resources/icons/prompt-alert.png")),
         ("wordmark", false) => Some(include_bytes!("../../../resources/icons/wordmark.png")),
         ("wordmark", true) => Some(include_bytes!("../../../resources/icons/wordmark-alert.png")),
+        ("prism", false) => Some(include_bytes!("../../../resources/icons/prism.png")),
+        ("prism", true) => Some(include_bytes!("../../../resources/icons/prism-alert.png")),
         // The face opens its eyes in red.
         (_, true) => Some(include_bytes!("../../../resources/icon-alert.png")),
         (_, false) => None,
     }
 }
 
-/// Set the Dock icon to `style` (face, prompt, wordmark), in its needs-you variant when
+/// Set the Dock icon to `style` (face, prism, prompt, wordmark), in its needs-you variant when
 /// `alert`. Must run on the main thread.
 #[cfg(target_os = "macos")]
 pub fn set_dock_icon(style: &str, alert: bool) {

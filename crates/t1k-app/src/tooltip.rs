@@ -15,7 +15,7 @@ impl Render for TextTooltip {
             .max_w(px(280.))
             .px(px(10.))
             .py(px(7.))
-            .rounded(px(7.))
+            .rounded(ui.r(7.))
             .bg(ui.bg_raised)
             .border_1()
             .border_color(ui.border)

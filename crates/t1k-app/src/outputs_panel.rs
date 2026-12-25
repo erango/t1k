@@ -680,7 +680,7 @@ impl Render for PrTip {
             .w(px(300.))
             .px(px(12.))
             .py(px(10.))
-            .rounded(px(8.))
+            .rounded(ui.r(8.))
             .bg(ui.bg_raised)
             .border_1()
             .border_color(ui.border)
@@ -721,7 +721,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .id(id)
             .h(px(26.))
             .px(px(8.))
-            .rounded(px(6.))
+            .rounded(ui.r(6.))
             .flex()
             .items_center()
             .gap(px(4.))
@@ -741,7 +741,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     };
     let filtering = ws.panel.filter.is_some();
     let header = div()
-        .h(px(44.))
+        .h(px(ws.bar_h()))
         .flex_none()
         .pl(px(8.))
         .pr(px(10.))
@@ -753,7 +753,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .id("outputs-hide")
                 .size(px(24.))
                 .flex_none()
-                .rounded(px(5.))
+                .rounded(ui.r(5.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -786,7 +786,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .h_full()
             .flex()
             .flex_col()
-            .bg(ui.bg_sidebar.opacity(ws.config.window.alpha()))
+            .bg(ui.bg_panel.opacity(ws.config.window.alpha()))
+            .when(ui.prism, |d| d.border_l_1().border_color(ui.border))
             .child(header)
             .child(div().flex_1().min_h_0().relative().child(crate::context_ui::pane(ws, cx)))
             .child(edge(ws, cx))
@@ -802,7 +803,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
             .h_full()
             .flex()
             .flex_col()
-            .bg(ui.bg_sidebar.opacity(ws.config.window.alpha()))
+            .bg(ui.bg_panel.opacity(ws.config.window.alpha()))
+            .when(ui.prism, |d| d.border_l_1().border_color(ui.border))
             .child(crate::pr_list::render(ws, l, &all, cx))
             .child(edge(ws, cx))
             .into_any_element();
@@ -816,7 +818,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .id(id)
                 .h(px(28.))
                 .px(px(8.))
-                .rounded(px(5.))
+                .rounded(ui.r(5.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -831,11 +833,11 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         let mut m = div()
             .id("outputs-menu")
             .absolute()
-            .top(px(40.))
+            .top(px(ws.bar_h() - 4.))
             .right(px(10.))
             .w(px(220.))
             .p(px(5.))
-            .rounded(px(9.))
+            .rounded(ui.r(9.))
             .bg(ui.bg_raised)
             .border_1()
             .border_color(ui.border)
@@ -998,7 +1000,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .invisible()
                         .group_hover(SharedString::from(format!("sec-{label}")), |s| s.visible())
                         .size(px(20.))
-                        .rounded(px(4.))
+                        .rounded(ui.r(4.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1025,7 +1027,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 .h(px(28.))
                 .mt(px(if first_section { 6. } else { 22. }))
                 .px(px(10.))
-                .rounded(px(6.))
+                .rounded(ui.r(6.))
                 .flex()
                 .items_center()
                 .gap(px(6.))
@@ -1054,7 +1056,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .group_hover(group.clone(), |s| s.visible())
                         .h(px(20.))
                         .px(px(6.))
-                        .rounded(px(4.))
+                        .rounded(ui.r(4.))
                         .flex()
                         .items_center()
                         .text_size(px(11.5 * k))
@@ -1092,7 +1094,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 }
                 Row::Both { open, text, n, dopen } => {
                     let part = |id: SharedString, t: String| {
-                        div().id(id).px(px(4.)).rounded(px(4.)).cursor_pointer().hover(move |d| d.text_color(ui.text_primary)).child(t)
+                        div().id(id).px(px(4.)).rounded(ui.r(4.)).cursor_pointer().hover(move |d| d.text_color(ui.text_primary)).child(t)
                     };
                     list = list.child(
                         div()
@@ -1164,7 +1166,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             .id(SharedString::from(format!("show-{n}")))
                             .px(px(6.))
                             .h(px(22.))
-                            .rounded(px(5.))
+                            .rounded(ui.r(5.))
                             .flex()
                             .items_center()
                             .text_size(px(11. * k))
@@ -1184,7 +1186,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         div()
                             .id(SharedString::from(format!("copy-{n}")))
                             .size(px(22.))
-                            .rounded(px(5.))
+                            .rounded(ui.r(5.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1238,7 +1240,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .flex_none()
                         .relative()
                         .px(px(10.))
-                        .rounded(px(6.))
+                        .rounded(ui.r(6.))
                         .flex()
                         .items_center()
                         .gap(px(12.))
@@ -1278,7 +1280,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                         .mb(px(6.))
                         .px(px(12.))
                         .py(px(10.))
-                        .rounded(px(8.))
+                        .rounded(ui.r(8.))
                         .bg(ui.bg_raised)
                         .border_1()
                         .border_color(ui.border)
@@ -1347,7 +1349,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .flex_none()
                     .relative()
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(ui.r(6.))
                     .flex()
                     .items_center()
                     .gap(px(12.))
@@ -1376,7 +1378,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .id(SharedString::from(format!("links-{label}")))
                     .h(px(28.))
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(ui.r(6.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -1422,7 +1424,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     .h(px(28.))
                     .flex_none()
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(ui.r(6.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -1484,7 +1486,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                             div()
                                 .mt(px(2.))
                                 .p(px(8.))
-                                .rounded(px(6.))
+                                .rounded(ui.r(6.))
                                 .bg(ui.bg_terminal)
                                 .border_1()
                                 .border_color(ui.border)
@@ -1501,7 +1503,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                                     .id(SharedString::from(format!("fired-copy-{id}")))
                                     .h(px(22.))
                                     .px(px(8.))
-                                    .rounded(px(5.))
+                                    .rounded(ui.r(5.))
                                     .flex()
                                     .items_center()
                                     .bg(ui.bg_control)
@@ -1538,7 +1540,8 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         .h_full()
         .flex()
         .flex_col()
-        .bg(ui.bg_sidebar.opacity(ws.config.window.alpha()))
+        .bg(ui.bg_panel.opacity(ws.config.window.alpha()))
+            .when(ui.prism, |d| d.border_l_1().border_color(ui.border))
         .child(header)
         .child(
             div()
@@ -1602,12 +1605,7 @@ impl Workspace {
     /// at least `MIN_W` wide and leaves the terminal at least 360 pt.
     pub fn panel_drag_move(&mut self, x: gpui::Pixels, window: &gpui::Window, cx: &mut Context<Self>) {
         let total = f32::from(window.viewport_size().width);
-        let left = match self.sidebar_shown() {
-            crate::rail::Shown::Full(w) => w,
-            crate::rail::Shown::Rail => crate::rail::RAIL_W,
-            crate::rail::Shown::Hidden => 0.,
-        };
-        let max = (total - left - 360.).max(MIN_W);
+        let max = (total - self.content_x() - 360.).max(MIN_W);
         let w = (total - f32::from(x)).clamp(MIN_W, max).round();
         if !self.panel.resizing || (w - self.panel.width).abs() >= 1. {
             self.panel.resizing = true;
@@ -1771,7 +1769,7 @@ fn fold_row(ui: UiColors, k: f32, id: SharedString, text: String, open: bool) ->
         .h(px(28.))
         .flex_none()
         .px(px(10.))
-        .rounded(px(6.))
+        .rounded(ui.r(6.))
         .flex()
         .items_center()
         .gap(px(12.))

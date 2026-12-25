@@ -147,7 +147,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
     let checked = ws.panel.checked(&mut shown.iter().map(|x| x.1.target.as_str()));
 
     let header = div()
-        .h(px(44.))
+        .h(px(ws.bar_h()))
         .flex_none()
         .pl(px(8.))
         .pr(px(14.))
@@ -159,7 +159,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
                 .id("prs-back")
                 .size(px(24.))
                 .flex_none()
-                .rounded(px(5.))
+                .rounded(ui.r(5.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -182,7 +182,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
         .h(px(30.))
         .flex_none()
         .px(px(10.))
-        .rounded(px(7.))
+        .rounded(ui.r(7.))
         .bg(ui.bg_raised)
         .border_1()
         .border_color(if l.typing { ui.accent } else { ui.border })
@@ -204,7 +204,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
             .id(id)
             .h(px(26.))
             .px(px(6.))
-            .rounded(px(5.))
+            .rounded(ui.r(5.))
             .flex()
             .items_center()
             .gap(px(5.))
@@ -287,7 +287,7 @@ pub fn render(ws: &Workspace, l: &PrList, all: &[(usize, Output)], cx: &mut Cont
 
 fn line(row: &Line, i: usize, ui: t1k_themes::UiColors, k: f32, ws: &gpui::Entity<Workspace>) -> AnyElement {
     let id = SharedString::from(format!("prs-{i}"));
-    let base = div().id(id.clone()).group(id.clone()).h(px(30.)).w_full().px(px(8.)).rounded(px(6.)).flex().items_center().gap(px(8.)).cursor_pointer().hover(move |d| d.bg(ui.bg_hover));
+    let base = div().id(id.clone()).group(id.clone()).h(px(30.)).w_full().px(px(8.)).rounded(ui.r(6.)).flex().items_center().gap(px(8.)).cursor_pointer().hover(move |d| d.bg(ui.bg_hover));
     match row {
         Line::Repo { key, n, folded } => {
             let (ws, repo) = (ws.clone(), key.clone());
@@ -308,7 +308,7 @@ fn line(row: &Line, i: usize, ui: t1k_themes::UiColors, k: f32, ws: &gpui::Entit
             .into_any_element()
         }
         Line::Pr { tab, url, text, state, needle } => {
-            let button = |name: &str| div().id(SharedString::from(format!("prs-{name}-{i}"))).h(px(22.)).px(px(6.)).rounded(px(5.)).flex().items_center().text_size(px(11. * k)).text_color(ui.text_tertiary).hover(move |d| d.bg(ui.text_primary.opacity(0.12)).text_color(ui.text_primary));
+            let button = |name: &str| div().id(SharedString::from(format!("prs-{name}-{i}"))).h(px(22.)).px(px(6.)).rounded(ui.r(5.)).flex().items_center().text_size(px(11. * k)).text_color(ui.text_tertiary).hover(move |d| d.bg(ui.text_primary.opacity(0.12)).text_color(ui.text_primary));
             let (ws, tab, needle) = (ws.clone(), *tab, needle.clone());
             let (open, copy) = (url.clone(), url.clone());
             base.relative()

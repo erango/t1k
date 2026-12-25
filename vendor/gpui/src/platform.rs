@@ -483,6 +483,8 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn is_hovered(&self) -> bool;
     fn set_title(&mut self, title: &str);
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance);
+    /// T1K patch: move the window's buttons while it's open.
+    fn set_traffic_light_position(&self, _position: Point<Pixels>) {}
     fn minimize(&self);
     fn zoom(&self);
     fn toggle_fullscreen(&self);
@@ -498,6 +500,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_close(&self, callback: Box<dyn FnOnce()>);
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn draw(&self, scene: &Scene);
+    /// T1K patch: save a picture of the scene as a PNG.
+    fn save_picture(&self, _scene: &Scene, _path: &std::path::Path) -> Result<()> {
+        Ok(())
+    }
     fn completed_frame(&self) {}
     /// T1K patch: see `Window::revive_frames`.
     fn revive_frames(&self, _typed_ago: std::time::Duration) -> Option<&'static str> {
